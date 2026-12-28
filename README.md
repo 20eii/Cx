@@ -11,8 +11,10 @@ Clean Android CameraX foundation using Kotlin and Jetpack Compose.
 - Camera session state is intentionally transient: after Android recreates the app process, a fresh `CameraXSession` and provider binding are created; an in-progress recording is not resumed automatically.
 - A force-stop, process kill, or device shutdown during recording may prevent CameraX from delivering `VideoRecordEvent.Finalize`; only a successful Finalize is treated as a saved clip. Startup recovery removes abandoned pending rows after 24 hours but cannot reconstruct or guarantee playback of an interrupted MP4.
 - A dedicated `CameraXSession` owns Preview, ImageCapture, and VideoCapture use cases.
-- Still photos are saved as JPEG files in the device Pictures/Cx collection through MediaStore.
-- Photo capture currently uses CameraX's collection-based MediaStore output. Its error callback does not expose the created row URI, so the app does not attempt a filename/time-based deletion that could remove an unrelated valid photo. A partial row that CameraX has already published after a write failure may require a future app-owned output transaction; this remains an explicit storage-failure audit item.
+- Still photos are saved as JPEG files in the device Pictures/Cx collection through an app-owned MediaStore output transaction.
+- Photo capture creates a uniquely owned MediaStore row and gives CameraX its output stream. On Android 10 and newer the row remains `IS_PENDING=1` until CameraX reports success; only then is it published. Failed capture, failed stream close, or failed publication triggers best-effort deletion of that exact row, without filename/time-based matching.
+- On Android 9 and older, MediaStore has no scoped-storage `IS_PENDING` transaction; failed captures are still deleted by their exact URI, but a process death during the write can leave a partial visible row. On Android 10+ a process death can leave a pending row, which startup recovery removes after 24 hours.
+- CameraX's `OutputStream` option returns no saved URI in `OutputFileResults`; the app retains the URI it inserted and owns the stream lifecycle.
 - Video is saved as MP4 in Movies/Cx through MediaStore.
 - Video controls support start, pause, resume, and stop.
 - The UI waits for CameraX's Finalize event before reporting a video as saved.
