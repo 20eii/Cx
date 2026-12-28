@@ -634,7 +634,12 @@ internal class CameraXSession(
             ?: currentDisplayRotation()
         onRotationChanged(rotation)
         ownedPreview?.targetRotation = rotation
-        ownedImageCapture?.targetRotation = rotation
+        // takePicture() snapshots ImageCapture.targetRotation when it is invoked.
+        // Keep that value stable while the async MediaStore transaction is being
+        // prepared and written so the photo uses the viewport it was captured with.
+        if (!photoCaptureInProgress) {
+            ownedImageCapture?.targetRotation = rotation
+        }
         ownedVideoCapture?.targetRotation = rotation
     }
 
