@@ -908,7 +908,7 @@ internal class CameraXSession(
                 Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES),
                 "Cx"
             ).also { directory ->
-                if (!directory.exists() && !directory.mkdirs()) {
+                if (!directory.isDirectory && !directory.mkdirs()) {
                     onStateChanged(
                         State.VideoFailed("Tidak dapat membuat folder Movies/Cx.")
                     )
