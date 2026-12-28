@@ -150,8 +150,11 @@ private fun CameraPermissionGate() {
                             "Izin kamera ditolak permanen. Aktifkan izin dari Pengaturan aplikasi."
                         showRationale ->
                             "Cx membutuhkan izin kamera agar fitur foto dan video dapat digunakan."
-                        else ->
+                        else -> if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
                             "Izin kamera dan penyimpanan diperlukan untuk menggunakan kamera."
+                        } else {
+                            "Izin kamera diperlukan untuk menggunakan kamera."
+                        }
                     },
                     color = Color.White
                 )
