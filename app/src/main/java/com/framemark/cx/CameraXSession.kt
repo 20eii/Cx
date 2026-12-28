@@ -80,7 +80,10 @@ internal class CameraXSession(
 
         override fun onDisplayChanged(displayId: Int) {
             val previewDisplayId = previewView.display?.displayId ?: Display.DEFAULT_DISPLAY
-            if (displayId == previewDisplayId) updateTargetRotations()
+            if (displayId == previewDisplayId) {
+                updateTargetRotations()
+                checkViewportChanged()
+            }
         }
     }
 
@@ -102,6 +105,12 @@ internal class CameraXSession(
     private var restartAfterTeardown = false
     private var lensFacing = CameraSelector.LENS_FACING_BACK
     private var displayListenerRegistered = false
+    private var lastBoundViewportSignature: String? = null
+    private var pendingViewportRefresh = false
+    private var photoCaptureInProgress = false
+    private val viewportLayoutListener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+        checkViewportChanged()
+    }
 
     fun start() {
         if (!stopped) return
@@ -227,6 +236,7 @@ internal class CameraXSession(
             ownedPreview = preview
             ownedImageCapture = imageCapture
             ownedVideoCapture = videoCapture
+            lastBoundViewportSignature = currentViewportSignature()
             updateTargetRotations()
             onStateChanged(State.Running)
         } catch (error: Exception) {
@@ -395,12 +405,14 @@ internal class CameraXSession(
             displayListener,
             Handler(Looper.getMainLooper())
         )
+        previewView.addOnLayoutChangeListener(viewportLayoutListener)
         displayListenerRegistered = true
     }
 
     private fun unregisterDisplayListener() {
         if (!displayListenerRegistered) return
         displayManager.unregisterDisplayListener(displayListener)
+        previewView.removeOnLayoutChangeListener(viewportLayoutListener)
         displayListenerRegistered = false
     }
 
@@ -409,6 +421,8 @@ internal class CameraXSession(
         if (stopped) return
         registerDisplayListener()
         updateTargetRotations()
+        checkViewportChanged()
+        applyPendingViewportRefreshIfSafe()
     }
 
     /**
@@ -424,6 +438,36 @@ internal class CameraXSession(
 
     private fun currentDisplayRotation(): Int =
         previewView.display?.rotation ?: Surface.ROTATION_0
+
+    private fun currentViewportSignature(): String =
+        "${previewView.width}x${previewView.height}@" +
+            "${currentDisplayRotation()}:${previewView.scaleType}:${previewView.layoutDirection}"
+
+    /**
+     * A UseCaseGroup's ViewPort is fixed at bind time. Rebind after a layout/
+     * rotation change, but never tear down an active photo or video operation.
+     */
+    private fun checkViewportChanged() {
+        if (stopped || ownedPreview == null) return
+        val signature = currentViewportSignature()
+        if (signature == lastBoundViewportSignature) return
+        pendingViewportRefresh = true
+        applyPendingViewportRefreshIfSafe()
+    }
+
+    private fun applyPendingViewportRefreshIfSafe() {
+        if (!pendingViewportRefresh || stopped) return
+        if (activeRecording != null || photoCaptureInProgress) return
+        if (!lifecycleOwner.lifecycle.currentState.isAtLeast(
+                androidx.lifecycle.Lifecycle.State.STARTED
+            )
+        ) return
+
+        pendingViewportRefresh = false
+        restartAfterTeardown = true
+        onCameraStatusChanged(CameraConnectionStatus.Connecting)
+        stop()
+    }
 
     /**
      * Keep capture metadata aligned with the active display, including rotations
@@ -463,6 +507,7 @@ internal class CameraXSession(
         ).build()
 
         val requestGeneration = generation
+        photoCaptureInProgress = true
         onStateChanged(State.CapturingPhoto)
         try {
             imageCapture.takePicture(
@@ -471,21 +516,27 @@ internal class CameraXSession(
                 object : ImageCapture.OnImageSavedCallback {
                     override fun onImageSaved(output: ImageCapture.OutputFileResults) {
                         if (stopped || requestGeneration != generation) return
+                        photoCaptureInProgress = false
                         onStateChanged(State.PhotoSaved(displayName))
+                        applyPendingViewportRefreshIfSafe()
                     }
 
                     override fun onError(exception: ImageCaptureException) {
                         if (stopped || requestGeneration != generation) return
+                        photoCaptureInProgress = false
                         onStateChanged(
                             State.PhotoFailed(exception.message ?: "Gagal menyimpan foto.")
                         )
+                        applyPendingViewportRefreshIfSafe()
                     }
                 }
             )
         } catch (error: Exception) {
+            photoCaptureInProgress = false
             onStateChanged(
                 State.PhotoFailed(error.message ?: "Tidak dapat mengambil foto.")
             )
+            applyPendingViewportRefreshIfSafe()
         }
     }
 
@@ -548,6 +599,7 @@ internal class CameraXSession(
                                 )
                                 else -> onStateChanged(State.VideoSaved(displayName))
                             }
+                            applyPendingViewportRefreshIfSafe()
                         }
                         is VideoRecordEvent.Status -> Unit
                         else -> Unit
