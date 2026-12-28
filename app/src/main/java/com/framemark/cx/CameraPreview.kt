@@ -2,7 +2,10 @@ package com.framemark.cx
 
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
@@ -82,6 +85,38 @@ fun CameraPreview(modifier: Modifier = Modifier) {
                 color = Color.White,
                 modifier = Modifier.align(Alignment.TopCenter).padding(16.dp)
             )
+            CameraXSession.State.StartingVideo -> Text(
+                text = "Menyiapkan rekaman…",
+                color = Color.White,
+                modifier = Modifier.align(Alignment.TopCenter).padding(16.dp)
+            )
+            CameraXSession.State.RecordingVideo -> Text(
+                text = "MEREKAM",
+                color = Color.Red,
+                modifier = Modifier.align(Alignment.TopCenter).padding(20.dp)
+            )
+            CameraXSession.State.PausedVideo -> Text(
+                text = "REKAMAN DIJEDA",
+                color = Color.White,
+                modifier = Modifier.align(Alignment.TopCenter).padding(20.dp)
+            )
+            CameraXSession.State.FinalizingVideo -> Column(
+                modifier = Modifier.align(Alignment.TopCenter).padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                CircularProgressIndicator(color = Color.White)
+                Text("Menyimpan video…", color = Color.White)
+            }
+            is CameraXSession.State.VideoSaved -> Text(
+                text = "Video tersimpan: ${state.displayName}",
+                color = Color.White,
+                modifier = Modifier.align(Alignment.TopCenter).padding(16.dp)
+            )
+            is CameraXSession.State.VideoFailed -> Text(
+                text = state.message,
+                color = Color.White,
+                modifier = Modifier.align(Alignment.TopCenter).padding(16.dp)
+            )
             is CameraXSession.State.Failed -> Text(
                 text = state.message,
                 color = Color.White,
@@ -89,15 +124,38 @@ fun CameraPreview(modifier: Modifier = Modifier) {
             )
         }
 
-        if (sessionState is CameraXSession.State.Running ||
-            sessionState is CameraXSession.State.PhotoSaved ||
-            sessionState is CameraXSession.State.PhotoFailed
-        ) {
-            Button(
-                onClick = session::takePhoto,
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 36.dp)
+        when (sessionState) {
+            CameraXSession.State.RecordingVideo -> Row(
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 36.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text("Ambil foto")
+                Button(onClick = session::pauseRecording) { Text("Pause") }
+                Button(onClick = session::stopRecording) { Text("Stop") }
+            }
+            CameraXSession.State.PausedVideo -> Row(
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 36.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Button(onClick = session::resumeRecording) { Text("Lanjut") }
+                Button(onClick = session::stopRecording) { Text("Stop") }
+            }
+            CameraXSession.State.StartingVideo,
+            CameraXSession.State.FinalizingVideo -> Unit
+            else -> {
+                val canCapture = sessionState is CameraXSession.State.Running ||
+                    sessionState is CameraXSession.State.PhotoSaved ||
+                    sessionState is CameraXSession.State.PhotoFailed ||
+                    sessionState is CameraXSession.State.VideoSaved ||
+                    sessionState is CameraXSession.State.VideoFailed
+                if (canCapture) {
+                    Row(
+                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 36.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Button(onClick = session::takePhoto) { Text("Foto") }
+                        Button(onClick = session::startRecording) { Text("Rekam") }
+                    }
+                }
             }
         }
     }
