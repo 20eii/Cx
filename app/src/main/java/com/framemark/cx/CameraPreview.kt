@@ -88,13 +88,27 @@ fun CameraPreview(modifier: Modifier = Modifier) {
         mutableStateOf<CameraXSession.State>(CameraXSession.State.Idle)
     }
     var targetRotation by remember { mutableStateOf(Surface.ROTATION_0) }
+    var windowRotation by remember { mutableStateOf(Surface.ROTATION_0) }
     val isLandscape = targetRotation == Surface.ROTATION_90 ||
         targetRotation == Surface.ROTATION_270
-    // Keep control hit targets/layout fixed; rotate only their labels with the device.
-    // The sensor mapping in CameraXSession maps physical-right to ROTATION_270.
-    val controlLabelRotation = when (targetRotation) {
-        Surface.ROTATION_90 -> 90f
-        Surface.ROTATION_270 -> -90f
+    // Counter-rotate labels relative to the actual window, not the sensor alone.
+    // If Android has already rotated the window, controls must not rotate twice.
+    val physicalDegrees = when (targetRotation) {
+        Surface.ROTATION_90 -> 270
+        Surface.ROTATION_180 -> 180
+        Surface.ROTATION_270 -> 90
+        else -> 0
+    }
+    val windowDegrees = when (windowRotation) {
+        Surface.ROTATION_90 -> 270
+        Surface.ROTATION_180 -> 180
+        Surface.ROTATION_270 -> 90
+        else -> 0
+    }
+    val gravityDelta = ((windowDegrees - physicalDegrees) % 360 + 360) % 360
+    val controlLabelRotation = when (gravityDelta) {
+        90 -> 90f
+        270 -> -90f
         else -> 0f
     }
     var orientationDiagnostic by remember { mutableStateOf("Sensor belum diuji") }
@@ -110,6 +124,7 @@ fun CameraPreview(modifier: Modifier = Modifier) {
             previewView = previewView,
             onStateChanged = { sessionState = it },
             onTargetRotationChanged = { targetRotation = it },
+            onWindowRotationChanged = { windowRotation = it },
             onOrientationDiagnosticChanged = { orientationDiagnostic = it },
             onCameraStatusChanged = { cameraStatus = it },
             onFlashStatusChanged = { flashStatus = it },
