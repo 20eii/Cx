@@ -78,7 +78,10 @@ internal class CameraXSession(
     private var ownedImageCapture: ImageCapture? = null
     private var ownedVideoCapture: VideoCapture<Recorder>? = null
     private var activeRecording: Recording? = null
+    private var activeRecordingGeneration: Int? = null
     private var pendingVideoFailure: String? = null
+    private var teardownPending = false
+    private var teardownRecordingGeneration: Int? = null
     private var displayListenerRegistered = false
 
     fun start() {
@@ -319,19 +322,32 @@ internal class CameraXSession(
         ).setContentValues(values).build()
 
         val requestGeneration = generation
+        activeRecordingGeneration = requestGeneration
         pendingVideoFailure = null
         onStateChanged(State.StartingVideo)
         try {
             activeRecording = videoCapture.output
                 .prepareRecording(appContext, outputOptions)
                 .start(mainExecutor) { event ->
-                    if (stopped || requestGeneration != generation) return@start
+                    if (stopped || requestGeneration != generation) {
+                        val isTeardownFinalize = teardownPending &&
+                            event is VideoRecordEvent.Finalize &&
+                            requestGeneration == teardownRecordingGeneration
+                        if (isTeardownFinalize) {
+                            activeRecording = null
+                            activeRecordingGeneration = null
+                            pendingVideoFailure = null
+                            finishTeardown()
+                        }
+                        return@start
+                    }
                     when (event) {
                         is VideoRecordEvent.Start -> onStateChanged(State.RecordingVideo)
                         is VideoRecordEvent.Pause -> onStateChanged(State.PausedVideo)
                         is VideoRecordEvent.Resume -> onStateChanged(State.RecordingVideo)
                         is VideoRecordEvent.Finalize -> {
                             activeRecording = null
+                            activeRecordingGeneration = null
                             val failure = pendingVideoFailure
                             pendingVideoFailure = null
                             when {
@@ -350,6 +366,7 @@ internal class CameraXSession(
                 }
         } catch (error: Exception) {
             activeRecording = null
+            activeRecordingGeneration = null
             pendingVideoFailure = null
             onStateChanged(
                 State.VideoFailed(error.message ?: "Tidak dapat memulai rekaman.")
@@ -372,10 +389,11 @@ internal class CameraXSession(
             recording.stop()
         } catch (stopError: Exception) {
             activeRecording = null
+            activeRecordingGeneration = null
             pendingVideoFailure = null
             onStateChanged(
                 State.VideoFailed(
-                    "$message Tidak dapat menghentikan rekaman: " +
+                    "$message Tidak dapat menghentikan rekaman: "
                         (stopError.message ?: "kesalahan tidak diketahui.")
                 )
             )
@@ -408,6 +426,7 @@ internal class CameraXSession(
             recording.stop()
         } catch (error: Exception) {
             activeRecording = null
+            activeRecordingGeneration = null
             pendingVideoFailure = null
             onStateChanged(
                 State.VideoFailed(error.message ?: "Tidak dapat menghentikan rekaman.")
@@ -422,13 +441,29 @@ internal class CameraXSession(
         unregisterDisplayListener()
 
         val recording = activeRecording
-        activeRecording = null
-        pendingVideoFailure = null
-        try {
-            recording?.stop()
-        } catch (_: Exception) {
-            // Best-effort stop while the owning UI/lifecycle is being disposed.
+        if (recording != null) {
+            teardownPending = true
+            teardownRecordingGeneration = activeRecordingGeneration ?: (generation - 1)
+            pendingVideoFailure = null
+            try {
+                // Keep the use cases bound until CameraX delivers Finalize.
+                recording.stop()
+            } catch (_: Exception) {
+                activeRecording = null
+                activeRecordingGeneration = null
+                finishTeardown()
+            }
+            return
         }
+
+        finishTeardown()
+    }
+
+    /** Release only this session's use cases after any active recording finalizes. */
+    private fun finishTeardown() {
+        if (!stopped || teardownPending && activeRecording != null) return
+        teardownPending = false
+        teardownRecordingGeneration = null
 
         val currentProvider = provider
         val currentPreview = ownedPreview
@@ -439,6 +474,7 @@ internal class CameraXSession(
         ownedImageCapture = null
         ownedVideoCapture = null
 
+        currentPreview?.setSurfaceProvider(null)
         if (currentProvider != null) {
             try {
                 val ownedUseCases = listOfNotNull(
