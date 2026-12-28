@@ -89,15 +89,36 @@ fun CameraPreview(modifier: Modifier = Modifier) {
         )
 
         Text(
-            text = when (cameraStatus) {
+            text = when (val status = cameraStatus) {
                 CameraConnectionStatus.Connecting -> "Menghubungkan kamera…"
                 CameraConnectionStatus.Ready -> "Kamera siap"
                 CameraConnectionStatus.WaitingForOtherApp -> "Kamera sedang digunakan aplikasi lain. Menunggu tersedia…"
-                is CameraConnectionStatus.Unavailable -> "Kamera tidak tersedia. Periksa akses kamera atau tutup aplikasi lain."
+                is CameraConnectionStatus.Unavailable -> when (status.errorCode) {
+                    androidx.camera.core.CameraState.ERROR_STREAM_CONFIG ->
+                        "Konfigurasi kamera gagal. Coba sambungkan ulang."
+                    androidx.camera.core.CameraState.ERROR_CAMERA_DISABLED ->
+                        "Kamera dinonaktifkan oleh kebijakan perangkat."
+                    androidx.camera.core.CameraState.ERROR_CAMERA_FATAL_ERROR ->
+                        "Terjadi error fatal pada layanan kamera. Perangkat mungkin perlu dimulai ulang."
+                    androidx.camera.core.CameraState.ERROR_DO_NOT_DISTURB_MODE_ENABLED ->
+                        "Matikan mode Jangan Ganggu, lalu coba sambungkan ulang."
+                    androidx.camera.core.CameraState.ERROR_CAMERA_REMOVED ->
+                        "Perangkat kamera terputus atau tidak tersedia."
+                    else -> "Kamera mengalami error (kode ${status.errorCode})."
+                }
             },
             color = if (cameraStatus is CameraConnectionStatus.Ready) Color.Green else Color.White,
             modifier = Modifier.align(Alignment.TopStart).padding(12.dp)
         )
+
+        if (cameraStatus is CameraConnectionStatus.Unavailable) {
+            Button(
+                onClick = session::retryCamera,
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 44.dp)
+            ) {
+                Text("Coba sambungkan ulang")
+            }
+        }
 
         Text(
             text = "Display ROTATION_" + (displayRotation * 90),
