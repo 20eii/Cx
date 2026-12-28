@@ -15,6 +15,8 @@ import androidx.camera.core.CameraSelector
 import androidx.camera.core.CameraState
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
+import androidx.camera.core.FocusMeteringAction
+import androidx.camera.core.ZoomState
 import androidx.camera.core.Preview
 import androidx.camera.core.UseCaseGroup
 import androidx.camera.lifecycle.ProcessCameraProvider
@@ -31,6 +33,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.Observer
 import java.util.concurrent.Executor
+import java.util.concurrent.TimeUnit
 
 /**
  * Owns Preview, ImageCapture, and VideoCapture for one lifecycle/PreviewView pair.
@@ -52,6 +55,13 @@ internal data class CameraFlashStatus(
     val photoFlashMode: Int = ImageCapture.FLASH_MODE_OFF
 )
 
+internal data class CameraZoomStatus(
+    val minZoomRatio: Float = 1f,
+    val maxZoomRatio: Float = 1f,
+    val zoomRatio: Float = 1f,
+    val linearZoom: Float = 0f
+)
+
 internal class CameraXSession(
     context: Context,
     private val lifecycleOwner: LifecycleOwner,
@@ -59,7 +69,9 @@ internal class CameraXSession(
     private val onStateChanged: (State) -> Unit,
     private val onRotationChanged: (Int) -> Unit,
     private val onCameraStatusChanged: (CameraConnectionStatus) -> Unit,
-    private val onFlashStatusChanged: (CameraFlashStatus) -> Unit
+    private val onFlashStatusChanged: (CameraFlashStatus) -> Unit,
+    private val onZoomStatusChanged: (CameraZoomStatus) -> Unit,
+    private val onFocusStatusChanged: (Boolean?) -> Unit
 ) {
     sealed interface State {
         data object Idle : State
@@ -101,6 +113,7 @@ internal class CameraXSession(
     private var boundCamera: androidx.camera.core.Camera? = null
     private var cameraStateObserver: Observer<CameraState>? = null
     private var torchStateObserver: Observer<Int>? = null
+    private var zoomStateObserver: Observer<ZoomState>? = null
     private var photoFlashMode = ImageCapture.FLASH_MODE_OFF
     private var hasFlashUnit = false
     private var ownedPreview: Preview? = null
@@ -335,6 +348,19 @@ internal class CameraXSession(
         }
         torchStateObserver = torchObserver
         camera.cameraInfo.torchState.observe(lifecycleOwner, torchObserver)
+
+        val zoomObserver = Observer<ZoomState> { zoomState ->
+            onZoomStatusChanged(
+                CameraZoomStatus(
+                    minZoomRatio = zoomState.minZoomRatio,
+                    maxZoomRatio = zoomState.maxZoomRatio,
+                    zoomRatio = zoomState.zoomRatio,
+                    linearZoom = zoomState.linearZoom
+                )
+            )
+        }
+        zoomStateObserver = zoomObserver
+        camera.cameraInfo.zoomState.observe(lifecycleOwner, zoomObserver)
     }
 
     private fun removeCameraStateObserver() {
@@ -349,9 +375,16 @@ internal class CameraXSession(
             camera.cameraInfo.torchState.removeObserver(torchObserver)
         }
         torchStateObserver = null
+        val zoomObserver = zoomStateObserver
+        if (camera != null && zoomObserver != null) {
+            camera.cameraInfo.zoomState.removeObserver(zoomObserver)
+        }
+        zoomStateObserver = null
         boundCamera = null
         hasFlashUnit = false
         onFlashStatusChanged(CameraFlashStatus())
+        onZoomStatusChanged(CameraZoomStatus())
+        onFocusStatusChanged(null)
     }
 
     /**
@@ -585,6 +618,68 @@ internal class CameraXSession(
             )
         }
     }
+
+    /** Apply normalized zoom (0..1), clamped to CameraX's supported range. */
+    fun setLinearZoom(linearZoom: Float) {
+        if (stopped || !linearZoom.isFinite()) return
+        val camera = boundCamera ?: return
+        val requested = linearZoom.coerceIn(0f, 1f)
+        try {
+            val zoomFuture = camera.cameraControl.setLinearZoom(requested)
+            zoomFuture.addListener(
+                {
+                    try {
+                        zoomFuture.get()
+                    } catch (_: Exception) {
+                        // ZoomState remains the source of truth for the UI.
+                    }
+                },
+                mainExecutor
+            )
+        } catch (_: Exception) {
+            // The camera may be closing during lifecycle or lens transitions.
+        }
+    }
+
+    /** Focus at PreviewView coordinates; CameraX handles the preview crop/rotation transform. */
+    fun focusAt(x: Float, y: Float) {
+        if (stopped || activeRecording == null && sessionNotReady()) return
+        val camera = boundCamera ?: return
+        if (x < 0f || y < 0f || x > previewView.width || y > previewView.height) return
+        val requestGeneration = generation
+        try {
+            val point = previewView.meteringPointFactory.createPoint(x, y)
+            val action = FocusMeteringAction.Builder(
+                point,
+                FocusMeteringAction.FLAG_AF
+            )
+                .addPoint(point, FocusMeteringAction.FLAG_AE)
+                .setAutoCancelDuration(3, TimeUnit.SECONDS)
+                .build()
+            onFocusStatusChanged(null)
+            val focusFuture = camera.cameraControl.startFocusAndMetering(action)
+            focusFuture.addListener(
+                {
+                    if (stopped || requestGeneration != generation || boundCamera !== camera) {
+                        return@addListener
+                    }
+                    try {
+                        onFocusStatusChanged(focusFuture.get().isFocusSuccessful)
+                    } catch (_: Exception) {
+                        onFocusStatusChanged(false)
+                    }
+                },
+                mainExecutor
+            )
+        } catch (_: Exception) {
+            if (!stopped && requestGeneration == generation && boundCamera === camera) {
+                onFocusStatusChanged(false)
+            }
+        }
+    }
+
+    private fun sessionNotReady(): Boolean =
+        ownedPreview == null || ownedImageCapture == null || ownedVideoCapture == null
 
     fun takePhoto() {
         val imageCapture = ownedImageCapture ?: return
