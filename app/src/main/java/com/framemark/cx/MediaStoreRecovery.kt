@@ -2,6 +2,7 @@ package com.framemark.cx
 
 import android.content.ContentUris
 import android.content.Context
+import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import java.util.concurrent.Executors
@@ -15,6 +16,22 @@ import java.util.concurrent.TimeUnit
  */
 internal object MediaStoreRecovery {
     private val executor = Executors.newSingleThreadExecutor()
+
+    /**
+     * Deletes a known-invalid CameraX video output without blocking the camera callback.
+     * CameraX documents these error outputs as malformed or unsafe to keep.
+     */
+    fun cleanupInvalidVideoOutput(context: Context, uri: Uri) {
+        if (uri == Uri.EMPTY) return
+        val resolver = context.applicationContext.contentResolver
+        executor.execute {
+            try {
+                resolver.delete(uri, null, null)
+            } catch (_: Exception) {
+                // Best effort only; cleanup must never crash the camera flow.
+            }
+        }
+    }
 
     fun cleanupStalePending(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
