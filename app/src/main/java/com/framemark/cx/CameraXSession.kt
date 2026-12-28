@@ -270,6 +270,9 @@ internal class CameraXSession(
             false
         }
         if (!available) {
+            // Remember the requested lens so the UI can offer a switch back
+            // to the previously active lens instead of trapping the user.
+            lensFacing = targetLens
             onCameraStatusChanged(CameraConnectionStatus.LensUnavailable(targetLens))
             return
         }
