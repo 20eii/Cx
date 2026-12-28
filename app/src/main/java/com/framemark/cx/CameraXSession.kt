@@ -80,6 +80,7 @@ internal class CameraXSession(
     private val previewView: PreviewView,
     private val onStateChanged: (State) -> Unit,
     private val onRotationChanged: (Int) -> Unit,
+    private val onOrientationDiagnosticChanged: (String) -> Unit,
     private val onCameraStatusChanged: (CameraConnectionStatus) -> Unit,
     private val onFlashStatusChanged: (CameraFlashStatus) -> Unit,
     private val onZoomStatusChanged: (CameraZoomStatus) -> Unit,
@@ -121,9 +122,15 @@ internal class CameraXSession(
     }
     private var orientationListenerEnabled = false
     private var orientationTargetRotation: Int? = null
+    private var lastOrientationDiagnosticBucket = -1
     private val orientationEventListener = object : OrientationEventListener(appContext) {
         override fun onOrientationChanged(orientation: Int) {
             if (orientation == ORIENTATION_UNKNOWN || stopped || !hostStarted) return
+            val diagnosticBucket = orientation / 15
+            if (diagnosticBucket != lastOrientationDiagnosticBucket) {
+                lastOrientationDiagnosticBucket = diagnosticBucket
+                onOrientationDiagnosticChanged("Sensor aktif · sudut ${orientation}°")
+            }
 
             // OrientationEventListener reports the physical device angle clockwise
             // from its natural orientation. CameraX expects a Surface rotation.
@@ -554,9 +561,13 @@ internal class CameraXSession(
 
     private fun registerOrientationListener() {
         if (orientationListenerEnabled || !hostStarted || stopped) return
-        if (!orientationEventListener.canDetectOrientation()) return
+        if (!orientationEventListener.canDetectOrientation()) {
+            onOrientationDiagnosticChanged("Sensor orientasi tidak tersedia")
+            return
+        }
         orientationEventListener.enable()
         orientationListenerEnabled = true
+        onOrientationDiagnosticChanged("Sensor aktif · menunggu sudut")
     }
 
     private fun unregisterOrientationListener() {
@@ -566,6 +577,8 @@ internal class CameraXSession(
         }
         // Avoid using a sensor reading from before the host went to background.
         orientationTargetRotation = null
+        lastOrientationDiagnosticBucket = -1
+        onOrientationDiagnosticChanged("Sensor nonaktif")
     }
 
     /** Keep the session alive while CameraX follows the owner lifecycle. */
