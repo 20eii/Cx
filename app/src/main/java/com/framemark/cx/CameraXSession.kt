@@ -9,6 +9,7 @@ import android.os.Looper
 import android.provider.MediaStore
 import android.hardware.display.DisplayManager
 import android.view.Display
+import android.view.OrientationEventListener
 import android.view.Surface
 import android.view.View
 import androidx.camera.core.CameraSelector
@@ -115,6 +116,25 @@ internal class CameraXSession(
                 // Let the framework finish the orientation/layout pass first.
                 previewView.post { checkViewportChanged() }
             }
+        }
+    }
+    private var orientationListenerEnabled = false
+    private var orientationTargetRotation: Int? = null
+    private val orientationEventListener = object : OrientationEventListener(appContext) {
+        override fun onOrientationChanged(orientation: Int) {
+            if (orientation == ORIENTATION_UNKNOWN || stopped || !hostStarted) return
+
+            // OrientationEventListener reports the physical device angle clockwise
+            // from its natural orientation. CameraX expects a Surface rotation.
+            val rotation = when (orientation) {
+                in 45 until 135 -> Surface.ROTATION_270
+                in 135 until 225 -> Surface.ROTATION_180
+                in 225 until 315 -> Surface.ROTATION_90
+                else -> Surface.ROTATION_0
+            }
+            if (orientationTargetRotation == rotation) return
+            orientationTargetRotation = rotation
+            updateTargetRotations(rotation)
         }
     }
 
@@ -503,20 +523,39 @@ internal class CameraXSession(
     }
 
     private fun registerDisplayListener() {
-        if (displayListenerRegistered) return
-        displayManager.registerDisplayListener(
-            displayListener,
-            Handler(Looper.getMainLooper())
-        )
-        previewView.addOnLayoutChangeListener(viewportLayoutListener)
-        displayListenerRegistered = true
+        if (!displayListenerRegistered) {
+            displayManager.registerDisplayListener(
+                displayListener,
+                Handler(Looper.getMainLooper())
+            )
+            previewView.addOnLayoutChangeListener(viewportLayoutListener)
+            displayListenerRegistered = true
+        }
+        registerOrientationListener()
     }
 
     private fun unregisterDisplayListener() {
-        if (!displayListenerRegistered) return
-        displayManager.unregisterDisplayListener(displayListener)
-        previewView.removeOnLayoutChangeListener(viewportLayoutListener)
-        displayListenerRegistered = false
+        if (displayListenerRegistered) {
+            displayManager.unregisterDisplayListener(displayListener)
+            previewView.removeOnLayoutChangeListener(viewportLayoutListener)
+            displayListenerRegistered = false
+        }
+        unregisterOrientationListener()
+    }
+
+    private fun registerOrientationListener() {
+        if (orientationListenerEnabled || !hostStarted || stopped) return
+        if (!orientationEventListener.canDetectOrientation()) return
+        orientationListenerEnabled = orientationEventListener.enable()
+    }
+
+    private fun unregisterOrientationListener() {
+        if (orientationListenerEnabled) {
+            orientationEventListener.disable()
+            orientationListenerEnabled = false
+        }
+        // Avoid using a sensor reading from before the host went to background.
+        orientationTargetRotation = null
     }
 
     /** Keep the session alive while CameraX follows the owner lifecycle. */
@@ -579,9 +618,11 @@ internal class CameraXSession(
      * For Recorder output, CameraX applies a changed target rotation only to
      * recordings started after the change; an active clip keeps its start rotation.
      */
-    private fun updateTargetRotations() {
+    private fun updateTargetRotations(rotationOverride: Int? = null) {
         if (stopped) return
-        val rotation = currentDisplayRotation()
+        val rotation = rotationOverride
+            ?: orientationTargetRotation
+            ?: currentDisplayRotation()
         onRotationChanged(rotation)
         ownedPreview?.targetRotation = rotation
         ownedImageCapture?.targetRotation = rotation
