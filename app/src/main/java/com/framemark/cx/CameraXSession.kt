@@ -119,6 +119,9 @@ internal class CameraXSession(
     }
 
     private var generation = 0
+    private var hostStarted = lifecycleOwner.lifecycle.currentState.isAtLeast(
+        androidx.lifecycle.Lifecycle.State.STARTED
+    )
     private var stopped = true
     private var provider: ProcessCameraProvider? = null
     private var boundCamera: androidx.camera.core.Camera? = null
@@ -411,7 +414,7 @@ internal class CameraXSession(
      * camera error. If a clip is active, teardown waits for its Finalize event.
      */
     fun retryCamera() {
-        if (photoCaptureInProgress) return
+        if (!hostStarted || photoCaptureInProgress) return
         if (stopped) {
             start()
             return
@@ -426,7 +429,7 @@ internal class CameraXSession(
      * CameraX never has two competing bindings from this session.
      */
     fun switchCamera() {
-        if (stopped || activeRecording != null || photoCaptureInProgress) return
+        if (stopped || !hostStarted || activeRecording != null || photoCaptureInProgress) return
         val currentProvider = provider ?: return
         val targetLens = if (lensFacing == CameraSelector.LENS_FACING_BACK) {
             CameraSelector.LENS_FACING_FRONT
@@ -519,6 +522,7 @@ internal class CameraXSession(
     /** Keep the session alive while CameraX follows the owner lifecycle. */
     fun onHostStarted() {
         if (stopped) return
+        hostStarted = true
         registerDisplayListener()
         updateTargetRotations()
         checkViewportChanged()
@@ -530,6 +534,7 @@ internal class CameraXSession(
      * lifecycle-bound and will resume its use cases when the owner starts again.
      */
     fun onHostStopped() {
+        hostStarted = false
         unregisterDisplayListener()
         if (activeRecording != null) {
             stopRecording()
@@ -584,7 +589,7 @@ internal class CameraXSession(
 
     /** Set flash behavior for subsequent still-photo captures. */
     fun setPhotoFlashMode(mode: Int) {
-        if (stopped || !hasFlashUnit) return
+        if (stopped || !hostStarted || !hasFlashUnit) return
         if (mode != ImageCapture.FLASH_MODE_OFF &&
             mode != ImageCapture.FLASH_MODE_AUTO &&
             mode != ImageCapture.FLASH_MODE_ON
@@ -608,7 +613,7 @@ internal class CameraXSession(
 
     /** Toggle continuous torch; CameraX reports the applied state via TorchState LiveData. */
     fun setTorchEnabled(enabled: Boolean) {
-        if (stopped || !hasFlashUnit) return
+        if (stopped || !hostStarted || !hasFlashUnit) return
         val camera = boundCamera ?: return
         val requestGeneration = generation
         val requestId = ++torchRequestId
@@ -649,7 +654,7 @@ internal class CameraXSession(
 
     /** Apply normalized zoom (0..1), clamped to CameraX's supported range. */
     fun setLinearZoom(linearZoom: Float) {
-        if (stopped || !linearZoom.isFinite()) return
+        if (stopped || !hostStarted || !linearZoom.isFinite()) return
         val camera = boundCamera ?: return
         val requested = linearZoom.coerceIn(0f, 1f)
         try {
@@ -685,7 +690,7 @@ internal class CameraXSession(
 
     /** Set a device-supported exposure index; CameraX applies only the latest pending request. */
     fun setExposureCompensationIndex(index: Int) {
-        if (stopped) return
+        if (stopped || !hostStarted) return
         val camera = boundCamera ?: return
         val exposure = camera.cameraInfo.exposureState
         val range = exposure.exposureCompensationRange
@@ -721,7 +726,7 @@ internal class CameraXSession(
 
     /** Focus at PreviewView coordinates; CameraX handles the preview crop/rotation transform. */
     fun focusAt(x: Float, y: Float) {
-        if (stopped || sessionNotReady()) return
+        if (stopped || !hostStarted || sessionNotReady()) return
         val camera = boundCamera ?: return
         if (x < 0f || y < 0f || x > previewView.width || y > previewView.height) return
         val requestGeneration = generation
@@ -764,7 +769,7 @@ internal class CameraXSession(
 
     fun takePhoto() {
         val imageCapture = ownedImageCapture ?: return
-        if (stopped || activeRecording != null) return
+        if (stopped || !hostStarted || activeRecording != null) return
 
         updateTargetRotations()
         val resolver = appContext.contentResolver
@@ -830,7 +835,7 @@ internal class CameraXSession(
 
     fun startRecording() {
         val videoCapture = ownedVideoCapture ?: return
-        if (stopped || activeRecording != null) return
+        if (stopped || !hostStarted || activeRecording != null) return
 
         updateTargetRotations()
         val displayName = "CX_${System.currentTimeMillis()}.mp4"
@@ -930,7 +935,7 @@ internal class CameraXSession(
     }
 
     fun pauseRecording() {
-        if (stopped) return
+        if (stopped || !hostStarted) return
         try {
             activeRecording?.pause()
         } catch (error: Exception) {
@@ -939,7 +944,7 @@ internal class CameraXSession(
     }
 
     fun resumeRecording() {
-        if (stopped) return
+        if (stopped || !hostStarted) return
         try {
             activeRecording?.resume()
         } catch (error: Exception) {
