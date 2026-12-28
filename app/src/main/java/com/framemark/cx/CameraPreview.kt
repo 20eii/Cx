@@ -23,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.unit.dp
@@ -30,6 +31,11 @@ import android.view.Surface
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+
+@Composable
+private fun CameraControlLabel(text: String, rotationDegrees: Float) {
+    Text(text = text, modifier = Modifier.rotate(rotationDegrees))
+}
 
 /**
  * CameraX/PreviewView own preview crop and orientation transforms.
@@ -50,6 +56,13 @@ fun CameraPreview(modifier: Modifier = Modifier) {
         mutableStateOf<CameraXSession.State>(CameraXSession.State.Idle)
     }
     var displayRotation by remember { mutableStateOf(Surface.ROTATION_0) }
+    // Keep control hit targets/layout fixed; rotate only their labels with the device.
+    // The sensor mapping in CameraXSession maps physical-right to ROTATION_270.
+    val controlLabelRotation = when (displayRotation) {
+        Surface.ROTATION_90 -> 90f
+        Surface.ROTATION_270 -> -90f
+        else -> 0f
+    }
     var orientationDiagnostic by remember { mutableStateOf("Sensor belum diuji") }
     var cameraStatus by remember { mutableStateOf<CameraConnectionStatus>(CameraConnectionStatus.Connecting) }
     var flashStatus by remember { mutableStateOf(CameraFlashStatus()) }
@@ -315,12 +328,12 @@ fun CameraPreview(modifier: Modifier = Modifier) {
                             }
                             session.setPhotoFlashMode(nextMode)
                         }
-                    ) { Text(flashLabel) }
+                    ) { CameraControlLabel(flashLabel, controlLabelRotation) }
                 }
                 Button(
                     onClick = { session.setTorchEnabled(!flashStatus.torchEnabled) }
                 ) {
-                    Text(if (flashStatus.torchEnabled) "Senter: Nyala" else "Senter: Mati")
+                    CameraControlLabel(if (flashStatus.torchEnabled) "Senter: Nyala" else "Senter: Mati", controlLabelRotation)
                 }
             }
         }
@@ -330,14 +343,14 @@ fun CameraPreview(modifier: Modifier = Modifier) {
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 36.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Button(onClick = session::pauseRecording) { Text("Pause") }
-                Button(onClick = session::stopRecording) { Text("Stop") }
+                Button(onClick = session::pauseRecording) { CameraControlLabel("Pause", controlLabelRotation) }
+                Button(onClick = session::stopRecording) { CameraControlLabel("Stop", controlLabelRotation) }
             }
             CameraXSession.State.PausedVideo -> Row(
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 36.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Button(onClick = session::resumeRecording) { Text("Lanjut") }
+                Button(onClick = session::resumeRecording) { CameraControlLabel("Lanjut", controlLabelRotation) }
                 Button(onClick = session::stopRecording) { Text("Stop") }
             }
             CameraXSession.State.StartingVideo,
@@ -354,9 +367,9 @@ fun CameraPreview(modifier: Modifier = Modifier) {
                         modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 36.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Button(onClick = session::switchCamera) { Text("Balik kamera") }
-                        Button(onClick = session::takePhoto) { Text("Foto") }
-                        Button(onClick = session::startRecording) { Text("Rekam") }
+                        Button(onClick = session::switchCamera) { CameraControlLabel("Balik kamera", controlLabelRotation) }
+                        Button(onClick = session::takePhoto) { CameraControlLabel("Foto", controlLabelRotation) }
+                        Button(onClick = session::startRecording) { CameraControlLabel("Rekam", controlLabelRotation) }
                     }
                 }
             }
