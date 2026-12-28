@@ -228,7 +228,6 @@ internal class CameraXSession(
         unregisterDisplayListener()
 
         removeCameraStateObserver()
-        removeCameraStateObserver()
         val currentProvider = provider
         val currentPreview = ownedPreview
         val currentImageCapture = ownedImageCapture
@@ -449,7 +448,7 @@ internal class CameraXSession(
             pendingVideoFailure = null
             onStateChanged(
                 State.VideoFailed(
-                    "$message Tidak dapat menghentikan rekaman: "
+                    "$message Tidak dapat menghentikan rekaman: " +
                         (stopError.message ?: "kesalahan tidak diketahui.")
                 )
             )
@@ -518,6 +517,7 @@ internal class CameraXSession(
     /** Release only this session's use cases after any active recording finalizes. */
     private fun finishTeardown() {
         if (!stopped || teardownPending && activeRecording != null) return
+        removeCameraStateObserver()
         teardownPending = false
         teardownRecordingGeneration = null
 
