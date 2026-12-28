@@ -34,6 +34,7 @@ internal class CameraXSession(
         data object Running : State
         data object CapturingPhoto : State
         data class PhotoSaved(val displayName: String) : State
+        data class PhotoFailed(val message: String) : State
         data class Failed(val message: String) : State
     }
 
@@ -113,7 +114,7 @@ internal class CameraXSession(
                     MediaStore.Images.Media.RELATIVE_PATH,
                     "${Environment.DIRECTORY_PICTURES}/Cx"
                 )
-        }
+            }
         }
 
         val outputOptions = ImageCapture.OutputFileOptions.Builder(
@@ -124,23 +125,29 @@ internal class CameraXSession(
 
         val requestGeneration = generation
         onStateChanged(State.CapturingPhoto)
-        imageCapture.takePicture(
-            outputOptions,
-            mainExecutor,
-            object : ImageCapture.OnImageSavedCallback {
-                override fun onImageSaved(output: ImageCapture.OutputFileResults) {
-                    if (stopped || requestGeneration != generation) return
-                    onStateChanged(State.PhotoSaved(displayName))
-                }
+        try {
+            imageCapture.takePicture(
+                outputOptions,
+                mainExecutor,
+                object : ImageCapture.OnImageSavedCallback {
+                    override fun onImageSaved(output: ImageCapture.OutputFileResults) {
+                        if (stopped || requestGeneration != generation) return
+                        onStateChanged(State.PhotoSaved(displayName))
+                    }
 
-                override fun onError(exception: ImageCaptureException) {
-                    if (stopped || requestGeneration != generation) return
-                    onStateChanged(
-                        State.Failed(exception.message ?: "Gagal menyimpan foto.")
-                    )
+                    override fun onError(exception: ImageCaptureException) {
+                        if (stopped || requestGeneration != generation) return
+                        onStateChanged(
+                            State.PhotoFailed(exception.message ?: "Gagal menyimpan foto.")
+                        )
+                    }
                 }
-            }
-        )
+            )
+        } catch (error: Exception) {
+            onStateChanged(
+                State.PhotoFailed(error.message ?: "Tidak dapat mengambil foto.")
+            )
+        }
     }
 
     fun stop() {
