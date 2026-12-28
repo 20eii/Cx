@@ -58,8 +58,10 @@ private fun Modifier.rotateLayoutToGravity(rotationDegrees: Float): Modifier {
             maxHeight = constraints.maxWidth
         )
         val placeable = measurable.measure(childConstraints)
-        val layoutWidth = placeable.height
-        val layoutHeight = placeable.width
+        // Clamp the swapped dimensions back to the parent's original bounds.
+        // This preserves valid constraints for both bounded and unbounded axes.
+        val layoutWidth = constraints.constrainWidth(placeable.height)
+        val layoutHeight = constraints.constrainHeight(placeable.width)
         layout(layoutWidth, layoutHeight) {
             val offsetX = (layoutWidth - placeable.width) / 2
             val offsetY = (layoutHeight - placeable.height) / 2
@@ -319,144 +321,255 @@ fun CameraPreview(modifier: Modifier = Modifier) {
             }
         }
 
-        if (cameraStatus is CameraConnectionStatus.Ready && exposureStatus.supported) {
-            Column(
-                modifier = Modifier.align(Alignment.BottomCenter)
-                    .padding(start = 32.dp, end = 32.dp, bottom = 205.dp)
-            ) {
-                CameraControlLabel(
-                    String.format(java.util.Locale.US, "EV %+.1f", exposureStatus.exposureEv),
-                    controlLabelRotation
-                )
-                Slider(
-                    value = exposureStatus.index.toFloat(),
-                    onValueChange = { session.setExposureCompensationIndex(it.toInt()) },
-                    valueRange = exposureStatus.minIndex.toFloat()..exposureStatus.maxIndex.toFloat(),
-                    steps = (exposureStatus.maxIndex - exposureStatus.minIndex - 1).coerceAtLeast(0),
-                    enabled = sessionState != CameraXSession.State.StartingVideo &&
-                        sessionState != CameraXSession.State.FinalizingVideo
-                )
-            }
-        }
+        val canCapture = cameraStatus is CameraConnectionStatus.Ready &&
+            (sessionState is CameraXSession.State.Running ||
+                sessionState is CameraXSession.State.PhotoSaved ||
+                sessionState is CameraXSession.State.PhotoFailed ||
+                sessionState is CameraXSession.State.VideoSaved ||
+                sessionState is CameraXSession.State.VideoFailed)
 
-        if (cameraStatus is CameraConnectionStatus.Ready &&
-            zoomStatus.maxZoomRatio > zoomStatus.minZoomRatio
-        ) {
+        if (isLandscape) {
+            // Keep every interactive camera control together in the landscape
+            // side rail. Button surfaces and touch targets stay unrotated.
             Column(
-                modifier = Modifier.align(Alignment.BottomCenter)
-                    .padding(start = 32.dp, end = 32.dp, bottom = 150.dp)
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(8.dp)
+                    .background(Color.Black.copy(alpha = 0.58f))
+                    .padding(8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                CameraControlLabel(
-                    String.format(java.util.Locale.US, "Zoom %.1fx", zoomStatus.zoomRatio),
-                    controlLabelRotation
-                )
-                Slider(
-                    value = zoomStatus.linearZoom.coerceIn(0f, 1f),
-                    onValueChange = session::setLinearZoom,
-                    valueRange = 0f..1f,
-                    enabled = sessionState != CameraXSession.State.StartingVideo &&
-                        sessionState != CameraXSession.State.FinalizingVideo
-                )
-            }
-        }
-
-        if (flashStatus.hasFlashUnit &&
-            sessionState !is CameraXSession.State.Starting &&
-            sessionState !is CameraXSession.State.FinalizingVideo &&
-            sessionState !is CameraXSession.State.Failed &&
-            sessionState != CameraXSession.State.Idle
-        ) {
-            Row(
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 92.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                if (sessionState != CameraXSession.State.RecordingVideo &&
-                    sessionState != CameraXSession.State.PausedVideo &&
-                    sessionState != CameraXSession.State.CapturingPhoto
-                ) {
-                    val flashLabel = when (flashStatus.photoFlashMode) {
-                        androidx.camera.core.ImageCapture.FLASH_MODE_AUTO -> "Flash: Auto"
-                        androidx.camera.core.ImageCapture.FLASH_MODE_ON -> "Flash: Nyala"
-                        else -> "Flash: Mati"
+                if (cameraStatus is CameraConnectionStatus.Ready && exposureStatus.supported) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        CameraControlLabel(
+                            String.format(java.util.Locale.US, "EV %+.1f", exposureStatus.exposureEv),
+                            controlLabelRotation
+                        )
+                        Box(modifier = Modifier.size(width = 48.dp, height = 104.dp)) {
+                            Slider(
+                                value = exposureStatus.index.toFloat(),
+                                onValueChange = { session.setExposureCompensationIndex(it.toInt()) },
+                                valueRange = exposureStatus.minIndex.toFloat()..exposureStatus.maxIndex.toFloat(),
+                                steps = (exposureStatus.maxIndex - exposureStatus.minIndex - 1).coerceAtLeast(0),
+                                enabled = sessionState != CameraXSession.State.StartingVideo &&
+                                    sessionState != CameraXSession.State.FinalizingVideo,
+                                modifier = Modifier.rotateLayoutToGravity(90f)
+                            )
+                        }
                     }
-                    Button(
-                        onClick = {
-                            val nextMode = when (flashStatus.photoFlashMode) {
-                                androidx.camera.core.ImageCapture.FLASH_MODE_OFF ->
-                                    androidx.camera.core.ImageCapture.FLASH_MODE_AUTO
-                                androidx.camera.core.ImageCapture.FLASH_MODE_AUTO ->
-                                    androidx.camera.core.ImageCapture.FLASH_MODE_ON
-                                else -> androidx.camera.core.ImageCapture.FLASH_MODE_OFF
-                            }
-                            session.setPhotoFlashMode(nextMode)
-                        }
-                    ) { CameraControlLabel(flashLabel, controlLabelRotation) }
                 }
-                Button(
-                    onClick = { session.setTorchEnabled(!flashStatus.torchEnabled) }
-                ) {
-                    CameraControlLabel(if (flashStatus.torchEnabled) "Senter: Nyala" else "Senter: Mati", controlLabelRotation)
-                }
-            }
-        }
 
-        when (sessionState) {
-            CameraXSession.State.RecordingVideo -> Row(
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 36.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Button(onClick = session::pauseRecording) { CameraControlLabel("Pause", controlLabelRotation) }
-                Button(onClick = session::stopRecording) { CameraControlLabel("Stop", controlLabelRotation) }
-            }
-            CameraXSession.State.PausedVideo -> Row(
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 36.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Button(onClick = session::resumeRecording) { CameraControlLabel("Lanjut", controlLabelRotation) }
-                Button(onClick = session::stopRecording) { Text("Stop") }
-            }
-            CameraXSession.State.StartingVideo,
-            CameraXSession.State.FinalizingVideo -> Unit
-            else -> {
-                val canCapture = cameraStatus is CameraConnectionStatus.Ready &&
-                    (sessionState is CameraXSession.State.Running ||
-                    sessionState is CameraXSession.State.PhotoSaved ||
-                    sessionState is CameraXSession.State.PhotoFailed ||
-                    sessionState is CameraXSession.State.VideoSaved ||
-                    sessionState is CameraXSession.State.VideoFailed)
-                if (canCapture) {
-                    if (isLandscape) {
-                        // Move the controls to the side, but keep button surfaces
-                        // and hit targets upright; only their labels rotate.
-                        Column(
-                            modifier = Modifier.align(Alignment.CenterEnd).padding(24.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Button(onClick = session::switchCamera) {
-                                CameraControlLabel("Balik kamera", controlLabelRotation)
-                            }
-                            Button(onClick = session::takePhoto) {
-                                CameraControlLabel("Foto", controlLabelRotation)
-                            }
-                            Button(onClick = session::startRecording) {
-                                CameraControlLabel("Rekam", controlLabelRotation)
-                            }
+                if (cameraStatus is CameraConnectionStatus.Ready &&
+                    zoomStatus.maxZoomRatio > zoomStatus.minZoomRatio
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        CameraControlLabel(
+                            String.format(java.util.Locale.US, "Zoom %.1fx", zoomStatus.zoomRatio),
+                            controlLabelRotation
+                        )
+                        Box(modifier = Modifier.size(width = 48.dp, height = 104.dp)) {
+                            Slider(
+                                value = zoomStatus.linearZoom.coerceIn(0f, 1f),
+                                onValueChange = session::setLinearZoom,
+                                valueRange = 0f..1f,
+                                enabled = sessionState != CameraXSession.State.StartingVideo &&
+                                    sessionState != CameraXSession.State.FinalizingVideo,
+                                modifier = Modifier.rotateLayoutToGravity(90f)
+                            )
                         }
-                    } else {
-                        Row(
-                            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 36.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Button(onClick = session::switchCamera) {
-                                CameraControlLabel("Balik kamera", controlLabelRotation)
+                    }
+                }
+
+                if (flashStatus.hasFlashUnit &&
+                    sessionState !is CameraXSession.State.Starting &&
+                    sessionState !is CameraXSession.State.FinalizingVideo &&
+                    sessionState !is CameraXSession.State.Failed &&
+                    sessionState != CameraXSession.State.Idle
+                ) {
+                    if (sessionState != CameraXSession.State.RecordingVideo &&
+                        sessionState != CameraXSession.State.PausedVideo &&
+                        sessionState != CameraXSession.State.CapturingPhoto
+                    ) {
+                        val flashLabel = when (flashStatus.photoFlashMode) {
+                            androidx.camera.core.ImageCapture.FLASH_MODE_AUTO -> "Flash: Auto"
+                            androidx.camera.core.ImageCapture.FLASH_MODE_ON -> "Flash: Nyala"
+                            else -> "Flash: Mati"
+                        }
+                        Button(
+                            onClick = {
+                                val nextMode = when (flashStatus.photoFlashMode) {
+                                    androidx.camera.core.ImageCapture.FLASH_MODE_OFF ->
+                                        androidx.camera.core.ImageCapture.FLASH_MODE_AUTO
+                                    androidx.camera.core.ImageCapture.FLASH_MODE_AUTO ->
+                                        androidx.camera.core.ImageCapture.FLASH_MODE_ON
+                                    else -> androidx.camera.core.ImageCapture.FLASH_MODE_OFF
+                                }
+                                session.setPhotoFlashMode(nextMode)
                             }
-                            Button(onClick = session::takePhoto) {
-                                CameraControlLabel("Foto", controlLabelRotation)
+                        ) { CameraControlLabel(flashLabel, controlLabelRotation) }
+                    }
+                    Button(onClick = { session.setTorchEnabled(!flashStatus.torchEnabled) }) {
+                        CameraControlLabel(
+                            if (flashStatus.torchEnabled) "Senter: Nyala" else "Senter: Mati",
+                            controlLabelRotation
+                        )
+                    }
+                }
+
+                when (sessionState) {
+                    CameraXSession.State.RecordingVideo -> {
+                        Button(onClick = session::pauseRecording) {
+                            CameraControlLabel("Pause", controlLabelRotation)
+                        }
+                        Button(onClick = session::stopRecording) {
+                            CameraControlLabel("Stop", controlLabelRotation)
+                        }
+                    }
+                    CameraXSession.State.PausedVideo -> {
+                        Button(onClick = session::resumeRecording) {
+                            CameraControlLabel("Lanjut", controlLabelRotation)
+                        }
+                        Button(onClick = session::stopRecording) {
+                            CameraControlLabel("Stop", controlLabelRotation)
+                        }
+                    }
+                    CameraXSession.State.StartingVideo,
+                    CameraXSession.State.FinalizingVideo -> Unit
+                    else -> if (canCapture) {
+                        Button(onClick = session::switchCamera) {
+                            CameraControlLabel("Balik kamera", controlLabelRotation)
+                        }
+                        Button(onClick = session::takePhoto) {
+                            CameraControlLabel("Foto", controlLabelRotation)
+                        }
+                        Button(onClick = session::startRecording) {
+                            CameraControlLabel("Rekam", controlLabelRotation)
+                        }
+                    }
+                }
+            }
+        } else {
+            // Portrait keeps the familiar bottom control strip and horizontal
+            // adjustment sliders.
+            if (cameraStatus is CameraConnectionStatus.Ready && exposureStatus.supported) {
+                Column(
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                        .padding(start = 32.dp, end = 32.dp, bottom = 205.dp)
+                ) {
+                    CameraControlLabel(
+                        String.format(java.util.Locale.US, "EV %+.1f", exposureStatus.exposureEv),
+                        controlLabelRotation
+                    )
+                    Slider(
+                        value = exposureStatus.index.toFloat(),
+                        onValueChange = { session.setExposureCompensationIndex(it.toInt()) },
+                        valueRange = exposureStatus.minIndex.toFloat()..exposureStatus.maxIndex.toFloat(),
+                        steps = (exposureStatus.maxIndex - exposureStatus.minIndex - 1).coerceAtLeast(0),
+                        enabled = sessionState != CameraXSession.State.StartingVideo &&
+                            sessionState != CameraXSession.State.FinalizingVideo
+                    )
+                }
+            }
+
+            if (cameraStatus is CameraConnectionStatus.Ready &&
+                zoomStatus.maxZoomRatio > zoomStatus.minZoomRatio
+            ) {
+                Column(
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                        .padding(start = 32.dp, end = 32.dp, bottom = 150.dp)
+                ) {
+                    CameraControlLabel(
+                        String.format(java.util.Locale.US, "Zoom %.1fx", zoomStatus.zoomRatio),
+                        controlLabelRotation
+                    )
+                    Slider(
+                        value = zoomStatus.linearZoom.coerceIn(0f, 1f),
+                        onValueChange = session::setLinearZoom,
+                        valueRange = 0f..1f,
+                        enabled = sessionState != CameraXSession.State.StartingVideo &&
+                            sessionState != CameraXSession.State.FinalizingVideo
+                    )
+                }
+            }
+
+            if (flashStatus.hasFlashUnit &&
+                sessionState !is CameraXSession.State.Starting &&
+                sessionState !is CameraXSession.State.FinalizingVideo &&
+                sessionState !is CameraXSession.State.Failed &&
+                sessionState != CameraXSession.State.Idle
+            ) {
+                Row(
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 92.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    if (sessionState != CameraXSession.State.RecordingVideo &&
+                        sessionState != CameraXSession.State.PausedVideo &&
+                        sessionState != CameraXSession.State.CapturingPhoto
+                    ) {
+                        val flashLabel = when (flashStatus.photoFlashMode) {
+                            androidx.camera.core.ImageCapture.FLASH_MODE_AUTO -> "Flash: Auto"
+                            androidx.camera.core.ImageCapture.FLASH_MODE_ON -> "Flash: Nyala"
+                            else -> "Flash: Mati"
+                        }
+                        Button(
+                            onClick = {
+                                val nextMode = when (flashStatus.photoFlashMode) {
+                                    androidx.camera.core.ImageCapture.FLASH_MODE_OFF ->
+                                        androidx.camera.core.ImageCapture.FLASH_MODE_AUTO
+                                    androidx.camera.core.ImageCapture.FLASH_MODE_AUTO ->
+                                        androidx.camera.core.ImageCapture.FLASH_MODE_ON
+                                    else -> androidx.camera.core.ImageCapture.FLASH_MODE_OFF
+                                }
+                                session.setPhotoFlashMode(nextMode)
                             }
-                            Button(onClick = session::startRecording) {
-                                CameraControlLabel("Rekam", controlLabelRotation)
-                            }
+                        ) { CameraControlLabel(flashLabel, controlLabelRotation) }
+                    }
+                    Button(onClick = { session.setTorchEnabled(!flashStatus.torchEnabled) }) {
+                        CameraControlLabel(
+                            if (flashStatus.torchEnabled) "Senter: Nyala" else "Senter: Mati",
+                            controlLabelRotation
+                        )
+                    }
+                }
+            }
+
+            when (sessionState) {
+                CameraXSession.State.RecordingVideo -> Row(
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 36.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Button(onClick = session::pauseRecording) {
+                        CameraControlLabel("Pause", controlLabelRotation)
+                    }
+                    Button(onClick = session::stopRecording) {
+                        CameraControlLabel("Stop", controlLabelRotation)
+                    }
+                }
+                CameraXSession.State.PausedVideo -> Row(
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 36.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Button(onClick = session::resumeRecording) {
+                        CameraControlLabel("Lanjut", controlLabelRotation)
+                    }
+                    Button(onClick = session::stopRecording) { Text("Stop") }
+                }
+                CameraXSession.State.StartingVideo,
+                CameraXSession.State.FinalizingVideo -> Unit
+                else -> if (canCapture) {
+                    Row(
+                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 36.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Button(onClick = session::switchCamera) {
+                            CameraControlLabel("Balik kamera", controlLabelRotation)
+                        }
+                        Button(onClick = session::takePhoto) {
+                            CameraControlLabel("Foto", controlLabelRotation)
+                        }
+                        Button(onClick = session::startRecording) {
+                            CameraControlLabel("Rekam", controlLabelRotation)
                         }
                     }
                 }
