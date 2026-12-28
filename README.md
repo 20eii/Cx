@@ -29,7 +29,7 @@ Open this repository in Android Studio with JDK 17 and allow Gradle sync.
 
 ## Next milestones
 1. Add runtime microphone permission and optional audio recording.
-2. Add flash/torch controls and structured capability checks.
+2. Validate flash/torch behavior on physical devices, including lenses with and without flash hardware.
 3. Validate front-camera photo EXIF mirroring and front-camera video mirroring on physical devices; confirm how the target gallery handles EXIF orientation.
 4. Validate behavior on physical devices, including Samsung Galaxy A51, across portrait, reverse portrait, and both landscape orientations.
 
