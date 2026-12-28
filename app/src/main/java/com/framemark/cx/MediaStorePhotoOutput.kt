@@ -190,21 +190,51 @@ internal object MediaStorePhotoOutput {
         val values = ContentValues().apply {
             put(MediaStore.Images.Media.IS_PENDING, 0)
         }
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        val updated = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             resolver.update(
                 uri,
                 values,
                 Bundle().apply {
                     putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_INCLUDE)
                 }
-            ) > 0
+            )
         } else {
             resolver.update(
                 MediaStore.setIncludePending(uri),
                 values,
                 null,
                 null
-            ) > 0
+            )
+        }
+        if (updated > 0) return true
+
+        // A crash may occur after publication but before the journal is cleared.
+        // Treat an already-published row (or an already-removed row) as recovered.
+        val cursor = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            resolver.query(
+                uri,
+                arrayOf(MediaStore.MediaColumns.IS_PENDING),
+                Bundle().apply {
+                    putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_INCLUDE)
+                },
+                null
+            )
+        } else {
+            resolver.query(
+                MediaStore.setIncludePending(uri),
+                arrayOf(MediaStore.MediaColumns.IS_PENDING),
+                null,
+                null,
+                null
+            )
+        } ?: return false
+        return cursor.use {
+            if (!it.moveToFirst()) {
+                true
+            } else {
+                val pendingColumn = it.getColumnIndex(MediaStore.MediaColumns.IS_PENDING)
+                pendingColumn >= 0 && it.getInt(pendingColumn) == 0
+            }
         }
     }
 
