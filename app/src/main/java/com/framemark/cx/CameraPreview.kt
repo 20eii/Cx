@@ -4,6 +4,8 @@ import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -17,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LocalLifecycleOwner
 
 /**
@@ -64,11 +67,32 @@ fun CameraPreview(modifier: Modifier = Modifier) {
                 color = Color.White
             )
             CameraXSession.State.Running -> Unit
+            CameraXSession.State.CapturingPhoto -> Text(
+                text = "Mengambil foto…",
+                color = Color.White,
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 24.dp)
+            )
+            is CameraXSession.State.PhotoSaved -> Text(
+                text = "Foto tersimpan: ${state.displayName}",
+                color = Color.White,
+                modifier = Modifier.align(Alignment.TopCenter).padding(16.dp)
+            )
             is CameraXSession.State.Failed -> Text(
                 text = state.message,
                 color = Color.White,
-                modifier = Modifier.align(Alignment.Center)
+                modifier = Modifier.align(Alignment.Center).padding(24.dp)
             )
+        }
+
+        if (sessionState is CameraXSession.State.Running ||
+            sessionState is CameraXSession.State.PhotoSaved
+        ) {
+            Button(
+                onClick = session::takePhoto,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 36.dp)
+            ) {
+                Text("Ambil foto")
+            }
         }
     }
 }
