@@ -82,7 +82,8 @@ internal class CameraXSession(
             val previewDisplayId = previewView.display?.displayId ?: Display.DEFAULT_DISPLAY
             if (displayId == previewDisplayId) {
                 updateTargetRotations()
-                checkViewportChanged()
+                // Let the framework finish the orientation/layout pass first.
+                previewView.post { checkViewportChanged() }
             }
         }
     }
@@ -145,9 +146,14 @@ internal class CameraXSession(
                             )
                         )
                         .build()
-                    val videoCapture = VideoCapture.withOutput(recorder).also {
-                        it.targetRotation = rotation
-                    }
+                    // Match PreviewView's default front-camera mirror behavior.
+                    // Rear-camera recordings remain unmirrored.
+                    val videoCapture = VideoCapture.Builder(recorder)
+                        .setMirrorMode(VideoCapture.MIRROR_MODE_ON_FRONT_ONLY)
+                        .build()
+                        .also {
+                            it.targetRotation = rotation
+                        }
 
                     pendingPreview = preview
                     val selector = CameraSelector.Builder()
