@@ -1005,9 +1005,9 @@ internal class CameraXSession(
                                                 VideoRecordEvent.Finalize.ERROR_ENCODING_FAILED ->
                                                     "Pengodean video gagal. Pembersihan file yang tidak valid sedang dicoba."
                                                 VideoRecordEvent.Finalize.ERROR_NO_VALID_DATA ->
-                                                    "Tidak ada data video valid. File yang tidak valid dibersihkan."
+                                                    "Tidak ada data video valid. Pembersihan file yang tidak valid sedang dicoba."
                                                 VideoRecordEvent.Finalize.ERROR_RECORDER_ERROR ->
-                                                    "Perekam mengalami kesalahan. File yang tidak valid dibersihkan."
+                                                    "Perekam mengalami kesalahan. Pembersihan file yang tidak valid sedang dicoba."
                                                 else ->
                                                     "Perekaman gagal (kode ${event.error}). Pembersihan file keluaran dicoba bila tersedia."
                                             }
