@@ -557,11 +557,12 @@ internal class CameraXSession(
         if (stopped || !hasFlashUnit) return
         val camera = boundCamera ?: return
         try {
-            camera.cameraControl.enableTorch(enabled).addListener(
+            val torchFuture = camera.cameraControl.enableTorch(enabled)
+            torchFuture.addListener(
                 {
                     try {
-                        // Read the future result so unsupported/closed-camera failures are handled.
-                        camera.cameraControl.enableTorch(enabled).get()
+                        // Read the same future so unsupported/closed-camera failures are handled.
+                        torchFuture.get()
                     } catch (_: Exception) {
                         val currentTorch = camera.cameraInfo.torchState.value ==
                             androidx.camera.core.TorchState.ON
