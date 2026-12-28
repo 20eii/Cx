@@ -60,8 +60,11 @@ fun CameraPreview(modifier: Modifier = Modifier) {
     DisposableEffect(session, lifecycleOwner) {
         val lifecycleObserver = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_START -> session.start()
-                Lifecycle.Event.ON_STOP -> session.stop()
+                Lifecycle.Event.ON_START -> {
+                    session.start()
+                    session.onHostStarted()
+                }
+                Lifecycle.Event.ON_STOP -> session.onHostStopped()
                 else -> Unit
             }
         }
