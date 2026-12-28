@@ -4,7 +4,11 @@ import android.content.ContentValues
 import android.content.Context
 import android.os.Build
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.provider.MediaStore
+import android.hardware.display.DisplayManager
+import android.view.Display
 import android.view.Surface
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
@@ -54,6 +58,17 @@ internal class CameraXSession(
 
     private val appContext = context.applicationContext
     private val mainExecutor: Executor = ContextCompat.getMainExecutor(appContext)
+    private val displayManager =
+        appContext.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) = Unit
+        override fun onDisplayRemoved(displayId: Int) = Unit
+
+        override fun onDisplayChanged(displayId: Int) {
+            val previewDisplayId = previewView.display?.displayId ?: Display.DEFAULT_DISPLAY
+            if (displayId == previewDisplayId) updateTargetRotations()
+        }
+    }
 
     private var generation = 0
     private var stopped = true
@@ -67,6 +82,10 @@ internal class CameraXSession(
         if (!stopped) return
         stopped = false
         val requestGeneration = ++generation
+        displayManager.registerDisplayListener(
+            displayListener,
+            Handler(Looper.getMainLooper())
+        )
         onStateChanged(State.Starting)
 
         try {
@@ -76,8 +95,11 @@ internal class CameraXSession(
 
                 try {
                     val cameraProvider = providerFuture.get()
-                    val rotation = previewView.display?.rotation ?: Surface.ROTATION_0
-                    val preview = Preview.Builder().build().also {
+                    val rotation = currentDisplayRotation()
+                    val preview = Preview.Builder()
+                        .setTargetRotation(rotation)
+                        .build()
+                        .also {
                         it.surfaceProvider = previewView.surfaceProvider
                     }
                     val imageCapture = ImageCapture.Builder()
@@ -108,6 +130,7 @@ internal class CameraXSession(
                         ownedPreview = preview
                         ownedImageCapture = imageCapture
                         ownedVideoCapture = videoCapture
+                        updateTargetRotations()
                         onStateChanged(State.Running)
                     } catch (error: Exception) {
                         preview.setSurfaceProvider(null)
@@ -128,11 +151,26 @@ internal class CameraXSession(
         }
     }
 
+    private fun currentDisplayRotation(): Int =
+        previewView.display?.rotation ?: Surface.ROTATION_0
+
+    /**
+     * Keep capture metadata aligned with the active display, including rotations
+     * that happen after recording has already started.
+     */
+    private fun updateTargetRotations() {
+        if (stopped) return
+        val rotation = currentDisplayRotation()
+        ownedPreview?.targetRotation = rotation
+        ownedImageCapture?.targetRotation = rotation
+        ownedVideoCapture?.targetRotation = rotation
+    }
+
     fun takePhoto() {
         val imageCapture = ownedImageCapture ?: return
         if (stopped || activeRecording != null) return
 
-        imageCapture.targetRotation = previewView.display?.rotation ?: imageCapture.targetRotation
+        updateTargetRotations()
         val resolver = appContext.contentResolver
         val displayName = "CX_${System.currentTimeMillis()}.jpg"
         val values = ContentValues().apply {
@@ -183,7 +221,7 @@ internal class CameraXSession(
         val videoCapture = ownedVideoCapture ?: return
         if (stopped || activeRecording != null) return
 
-        videoCapture.targetRotation = previewView.display?.rotation ?: videoCapture.targetRotation
+        updateTargetRotations()
         val displayName = "CX_${System.currentTimeMillis()}.mp4"
         val values = ContentValues().apply {
             put(MediaStore.Video.Media.DISPLAY_NAME, displayName)
@@ -275,6 +313,7 @@ internal class CameraXSession(
         if (stopped) return
         stopped = true
         generation++
+        displayManager.unregisterDisplayListener(displayListener)
 
         val recording = activeRecording
         activeRecording = null
