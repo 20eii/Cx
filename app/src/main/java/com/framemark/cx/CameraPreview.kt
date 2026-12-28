@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.unit.dp
+import android.view.Surface
 import androidx.lifecycle.compose.LocalLifecycleOwner
 
 /**
@@ -43,12 +44,14 @@ fun CameraPreview(modifier: Modifier = Modifier) {
     var sessionState by remember {
         mutableStateOf<CameraXSession.State>(CameraXSession.State.Idle)
     }
+    var displayRotation by remember { mutableStateOf(Surface.ROTATION_0) }
     val session = remember(context, lifecycleOwner, previewView) {
         CameraXSession(
             context = context,
             lifecycleOwner = lifecycleOwner,
             previewView = previewView,
-            onStateChanged = { sessionState = it }
+            onStateChanged = { sessionState = it },
+            onRotationChanged = { displayRotation = it }
         )
     }
 
@@ -61,6 +64,12 @@ fun CameraPreview(modifier: Modifier = Modifier) {
         AndroidView(
             factory = { previewView },
             modifier = Modifier.fillMaxSize()
+        )
+
+        Text(
+            text = "Display ROTATION_" + (displayRotation * 90),
+            color = Color.White,
+            modifier = Modifier.align(Alignment.TopEnd).padding(12.dp)
         )
 
         when (val state = sessionState) {
