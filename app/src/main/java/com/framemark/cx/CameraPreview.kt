@@ -48,6 +48,7 @@ fun CameraPreview(modifier: Modifier = Modifier) {
     }
     var displayRotation by remember { mutableStateOf(Surface.ROTATION_0) }
     var cameraStatus by remember { mutableStateOf<CameraConnectionStatus>(CameraConnectionStatus.Connecting) }
+    var flashStatus by remember { mutableStateOf(CameraFlashStatus()) }
     val session = remember(context, lifecycleOwner, previewView) {
         CameraXSession(
             context = context,
@@ -55,7 +56,8 @@ fun CameraPreview(modifier: Modifier = Modifier) {
             previewView = previewView,
             onStateChanged = { sessionState = it },
             onRotationChanged = { displayRotation = it },
-            onCameraStatusChanged = { cameraStatus = it }
+            onCameraStatusChanged = { cameraStatus = it },
+            onFlashStatusChanged = { flashStatus = it }
         )
     }
 
@@ -204,6 +206,46 @@ fun CameraPreview(modifier: Modifier = Modifier) {
                 )
                 Button(onClick = session::start) {
                     Text("Coba lagi")
+                }
+            }
+        }
+
+        if (flashStatus.hasFlashUnit &&
+            sessionState !is CameraXSession.State.Starting &&
+            sessionState !is CameraXSession.State.FinalizingVideo &&
+            sessionState !is CameraXSession.State.Failed &&
+            sessionState != CameraXSession.State.Idle
+        ) {
+            Row(
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 92.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (sessionState != CameraXSession.State.RecordingVideo &&
+                    sessionState != CameraXSession.State.PausedVideo &&
+                    sessionState != CameraXSession.State.CapturingPhoto
+                ) {
+                    val flashLabel = when (flashStatus.photoFlashMode) {
+                        androidx.camera.core.ImageCapture.FLASH_MODE_AUTO -> "Flash: Auto"
+                        androidx.camera.core.ImageCapture.FLASH_MODE_ON -> "Flash: Nyala"
+                        else -> "Flash: Mati"
+                    }
+                    Button(
+                        onClick = {
+                            val nextMode = when (flashStatus.photoFlashMode) {
+                                androidx.camera.core.ImageCapture.FLASH_MODE_OFF ->
+                                    androidx.camera.core.ImageCapture.FLASH_MODE_AUTO
+                                androidx.camera.core.ImageCapture.FLASH_MODE_AUTO ->
+                                    androidx.camera.core.ImageCapture.FLASH_MODE_ON
+                                else -> androidx.camera.core.ImageCapture.FLASH_MODE_OFF
+                            }
+                            session.setPhotoFlashMode(nextMode)
+                        }
+                    ) { Text(flashLabel) }
+                }
+                Button(
+                    onClick = { session.setTorchEnabled(!flashStatus.torchEnabled) }
+                ) {
+                    Text(if (flashStatus.torchEnabled) "Senter: Nyala" else "Senter: Mati")
                 }
             }
         }
