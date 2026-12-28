@@ -656,6 +656,10 @@ internal class CameraXSession(
                 .addPoint(point, FocusMeteringAction.FLAG_AE)
                 .setAutoCancelDuration(3, TimeUnit.SECONDS)
                 .build()
+            if (!camera.cameraInfo.isFocusMeteringSupported(action)) {
+                onFocusStatusChanged(false)
+                return
+            }
             onFocusStatusChanged(null)
             val focusFuture = camera.cameraControl.startFocusAndMetering(action)
             focusFuture.addListener(
