@@ -838,7 +838,7 @@ internal class CameraXSession(
         if (stopped || !hostStarted || activeRecording != null || photoCaptureInProgress) return
 
         updateTargetRotations()
-        val displayName = "CX_${System.currentTimeMillis()}.jpg"
+        val displayName = "CX_${System.currentTimeMillis()}_${java.util.UUID.randomUUID().toString().replace("-", "")}.jpg"
         val requestGeneration = generation
         val photoMetadata = ImageCapture.Metadata().apply {
             setReversedHorizontal(lensFacing == CameraSelector.LENS_FACING_FRONT)
