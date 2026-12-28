@@ -93,6 +93,10 @@ fun CameraPreview(modifier: Modifier = Modifier) {
                 CameraConnectionStatus.Connecting -> "Menghubungkan kamera…"
                 CameraConnectionStatus.Ready -> "Kamera siap"
                 CameraConnectionStatus.WaitingForOtherApp -> "Kamera sedang digunakan aplikasi lain. Menunggu tersedia…"
+                is CameraConnectionStatus.LensUnavailable -> if (
+                    status.lensFacing == androidx.camera.core.CameraSelector.LENS_FACING_FRONT
+                ) "Kamera depan tidak tersedia pada perangkat ini."
+                else "Kamera belakang tidak tersedia pada perangkat ini."
                 is CameraConnectionStatus.Unavailable -> when (status.errorCode) {
                     androidx.camera.core.CameraState.ERROR_STREAM_CONFIG ->
                         "Konfigurasi kamera gagal. Coba sambungkan ulang."
@@ -224,6 +228,7 @@ fun CameraPreview(modifier: Modifier = Modifier) {
                         modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 36.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
+                        Button(onClick = session::switchCamera) { Text("Balik kamera") }
                         Button(onClick = session::takePhoto) { Text("Foto") }
                         Button(onClick = session::startRecording) { Text("Rekam") }
                     }
