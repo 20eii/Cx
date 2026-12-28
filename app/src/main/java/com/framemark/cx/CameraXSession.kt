@@ -38,12 +38,6 @@ import java.util.concurrent.Executor
 import java.util.concurrent.TimeUnit
 
 /**
- * Owns Preview, ImageCapture, and VideoCapture for one lifecycle/PreviewView pair.
- *
- * All CameraX binding and callbacks are serialized on the main executor.
- * A generation token prevents late callbacks from updating a stopped session.
- */
-/**
  * Converts a raw physical orientation reading into CameraX's target rotation,
  * retaining the previous quadrant until the sensor has crossed a 50-degree
  * boundary (45 degrees plus 5 degrees of hysteresis), as in Jetpack Camera App.
@@ -72,6 +66,7 @@ private fun debouncedTargetRotation(previousTargetRotation: Int, orientationDegr
     }
 }
 
+/** Connection states reported by the active CameraX session. */
 internal sealed interface CameraConnectionStatus {
     data object Connecting : CameraConnectionStatus
     data object Ready : CameraConnectionStatus
@@ -103,6 +98,12 @@ internal data class CameraExposureStatus(
     val exposureEv: Float get() = index * stepEv
 }
 
+/**
+ * Owns Preview, ImageCapture, and VideoCapture for one lifecycle/PreviewView pair.
+ *
+ * All CameraX binding and callbacks are serialized on the main executor.
+ * A generation token prevents late callbacks from updating a stopped session.
+ */
 internal class CameraXSession(
     context: Context,
     private val lifecycleOwner: LifecycleOwner,
