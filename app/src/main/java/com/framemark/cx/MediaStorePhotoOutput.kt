@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import java.io.File
 import java.io.IOException
 import java.io.OutputStream
 import java.util.concurrent.Executor
@@ -53,6 +54,20 @@ internal object MediaStorePhotoOutput {
                             "${Environment.DIRECTORY_PICTURES}/Cx"
                         )
                         put(MediaStore.Images.Media.IS_PENDING, 1)
+                    } else {
+                        val photoDirectory = File(
+                            Environment.getExternalStoragePublicDirectory(
+                                Environment.DIRECTORY_PICTURES
+                            ),
+                            "Cx"
+                        )
+                        if (!photoDirectory.exists() && !photoDirectory.mkdirs()) {
+                            throw IOException("Folder Pictures/Cx tidak dapat dibuat.")
+                        }
+                        put(
+                            MediaStore.Images.Media.DATA,
+                            File(photoDirectory, displayName).absolutePath
+                        )
                     }
                 }
                 uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
