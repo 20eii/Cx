@@ -11,6 +11,8 @@ Clean Android CameraX foundation using Kotlin and Jetpack Compose.
 - The UI waits for CameraX's Finalize event before reporting a video as saved.
 - Video capture is currently silent; microphone access and audio recording will be added as a separate opt-in step.
 - Generation token prevents late provider/capture callbacks from updating a stopped session.
+- CameraX use cases remain lifecycle-bound across background/foreground transitions; host start refreshes display/viewport state, while host stop unregisters display listeners and requests finalization of an active video clip.
+- User camera actions (capture, record, focus, zoom, exposure, flash/torch, retry, and lens switching) are gated while the host is stopped; an in-flight recording can still be stopped/finalized during the stop transition.
 - Teardown stops the active recording and unbinds only use cases owned by this session.
 - Preview, still-photo, and video target rotations follow the active PreviewView display rotation; a display listener updates them when the screen rotates, including during an active recording.
 - A small on-preview diagnostic label exposes the current Android display rotation (ROTATION_0/90/180/270) for physical-device orientation checks.
