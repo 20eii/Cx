@@ -6,6 +6,8 @@ import android.view.MotionEvent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -125,10 +127,22 @@ fun CameraPreview(modifier: Modifier = Modifier) {
         }
     }
 
-    Box(modifier = modifier.background(Color.Black)) {
+    BoxWithConstraints(modifier = modifier.background(Color.Black)) {
+        // Keep the host window and controls upright when system auto-rotate is off.
+        // In that case, give the camera surface a landscape 4:3 frame instead of
+        // asking a portrait-sized PreviewView to crop a landscape target rotation.
+        val previewModifier = if (isLandscape && maxHeight > maxWidth) {
+            Modifier
+                .align(Alignment.Center)
+                .fillMaxWidth()
+                .aspectRatio(4f / 3f)
+        } else {
+            Modifier.fillMaxSize()
+        }
+
         AndroidView(
             factory = { previewView },
-            modifier = Modifier.fillMaxSize()
+            modifier = previewModifier
         )
 
         Text(
