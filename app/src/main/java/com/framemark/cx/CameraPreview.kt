@@ -262,9 +262,9 @@ fun CameraPreview(modifier: Modifier = Modifier) {
                 modifier = Modifier.align(Alignment.BottomCenter)
                     .padding(start = 32.dp, end = 32.dp, bottom = 205.dp)
             ) {
-                Text(
-                    text = String.format(java.util.Locale.US, "EV %+.1f", exposureStatus.exposureEv),
-                    color = Color.White
+                CameraControlLabel(
+                    String.format(java.util.Locale.US, "EV %+.1f", exposureStatus.exposureEv),
+                    controlLabelRotation
                 )
                 Slider(
                     value = exposureStatus.index.toFloat(),
@@ -284,9 +284,9 @@ fun CameraPreview(modifier: Modifier = Modifier) {
                 modifier = Modifier.align(Alignment.BottomCenter)
                     .padding(start = 32.dp, end = 32.dp, bottom = 150.dp)
             ) {
-                Text(
-                    text = String.format(java.util.Locale.US, "Zoom %.1fx", zoomStatus.zoomRatio),
-                    color = Color.White
+                CameraControlLabel(
+                    String.format(java.util.Locale.US, "Zoom %.1fx", zoomStatus.zoomRatio),
+                    controlLabelRotation
                 )
                 Slider(
                     value = zoomStatus.linearZoom.coerceIn(0f, 1f),
