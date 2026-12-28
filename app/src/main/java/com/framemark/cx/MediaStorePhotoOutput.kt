@@ -108,12 +108,13 @@ internal object MediaStorePhotoOutput {
         transaction: Transaction,
         publish: Boolean,
         callbackExecutor: Executor,
-        callback: (Boolean) -> Unit
+        callback: (Boolean, Exception?) -> Unit
     ) {
         val appContext = context.applicationContext
         val resolver = appContext.contentResolver
         ioExecutor.execute {
             var success = false
+            var failure: Exception? = null
             try {
                 transaction.outputStream.close()
                 if (publish && writeJournal(appContext, transaction.uri, PHASE_READY)) {
@@ -125,7 +126,8 @@ internal object MediaStorePhotoOutput {
                         true
                     }
                 }
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                failure = error
                 success = false
             }
 
@@ -136,11 +138,12 @@ internal object MediaStorePhotoOutput {
                     if (deleteOwnedRow(resolver, transaction.uri)) {
                         clearJournal(appContext, transaction.uri)
                     }
-                } catch (_: Exception) {
+                } catch (error: Exception) {
+                    if (failure == null) failure = error
                     // Leave the exact URI journaled for the next startup recovery.
                 }
             }
-            callbackExecutor.execute { callback(success) }
+            callbackExecutor.execute { callback(success, failure) }
         }
     }
 
