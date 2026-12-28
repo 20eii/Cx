@@ -1,6 +1,8 @@
 package com.framemark.cx
 
 import androidx.camera.view.PreviewView
+import android.view.GestureDetector
+import android.view.MotionEvent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
+import androidx.compose.material3.Slider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -49,6 +52,8 @@ fun CameraPreview(modifier: Modifier = Modifier) {
     var displayRotation by remember { mutableStateOf(Surface.ROTATION_0) }
     var cameraStatus by remember { mutableStateOf<CameraConnectionStatus>(CameraConnectionStatus.Connecting) }
     var flashStatus by remember { mutableStateOf(CameraFlashStatus()) }
+    var zoomStatus by remember { mutableStateOf(CameraZoomStatus()) }
+    var focusStatus by remember { mutableStateOf<Boolean?>(null) }
     val session = remember(context, lifecycleOwner, previewView) {
         CameraXSession(
             context = context,
@@ -57,11 +62,25 @@ fun CameraPreview(modifier: Modifier = Modifier) {
             onStateChanged = { sessionState = it },
             onRotationChanged = { displayRotation = it },
             onCameraStatusChanged = { cameraStatus = it },
-            onFlashStatusChanged = { flashStatus = it }
+            onFlashStatusChanged = { flashStatus = it },
+            onZoomStatusChanged = { zoomStatus = it },
+            onFocusStatusChanged = { focusStatus = it }
         )
     }
 
-    DisposableEffect(session, lifecycleOwner) {
+    val tapGestureDetector = remember(context, session) {
+        GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onSingleTapUp(event: MotionEvent): Boolean {
+                session.focusAt(event.x, event.y)
+                return true
+            }
+        })
+    }
+
+    DisposableEffect(session, lifecycleOwner, tapGestureDetector) {
+        previewView.setOnTouchListener { _, event ->
+            tapGestureDetector.onTouchEvent(event)
+        }
         val lifecycleObserver = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_START -> {
@@ -80,6 +99,7 @@ fun CameraPreview(modifier: Modifier = Modifier) {
         }
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(lifecycleObserver)
+            previewView.setOnTouchListener(null)
             session.stop()
         }
     }
@@ -133,6 +153,14 @@ fun CameraPreview(modifier: Modifier = Modifier) {
             ) {
                 Text("Kembali ke kamera sebelumnya")
             }
+        }
+
+        if (focusStatus != null) {
+            Text(
+                text = if (focusStatus == true) "Fokus terkunci" else "Fokus tidak berhasil",
+                color = if (focusStatus == true) Color.Green else Color.White,
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 48.dp)
+            )
         }
 
         Text(
@@ -207,6 +235,27 @@ fun CameraPreview(modifier: Modifier = Modifier) {
                 Button(onClick = session::start) {
                     Text("Coba lagi")
                 }
+            }
+        }
+
+        if (cameraStatus is CameraConnectionStatus.Ready &&
+            zoomStatus.maxZoomRatio > zoomStatus.minZoomRatio
+        ) {
+            Column(
+                modifier = Modifier.align(Alignment.BottomCenter)
+                    .padding(start = 32.dp, end = 32.dp, bottom = 150.dp)
+            ) {
+                Text(
+                    text = String.format(java.util.Locale.US, "Zoom %.1fx", zoomStatus.zoomRatio),
+                    color = Color.White
+                )
+                Slider(
+                    value = zoomStatus.linearZoom.coerceIn(0f, 1f),
+                    onValueChange = session::setLinearZoom,
+                    valueRange = 0f..1f,
+                    enabled = sessionState != CameraXSession.State.StartingVideo &&
+                        sessionState != CameraXSession.State.FinalizingVideo
+                )
             }
         }
 
