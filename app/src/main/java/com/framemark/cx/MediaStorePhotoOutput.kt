@@ -15,11 +15,17 @@ import java.util.concurrent.Executors
 /**
  * Owns a MediaStore row and stream for one CameraX still-image write.
  *
- * CameraX's MediaStore saver publishes its row even when the final copy fails.
- * Using an app-owned pending row plus OutputStream lets us publish only after
- * CameraX reports success, or delete the exact row after a failed write.
+ * A durable journal records the exact row URI and transaction phase. This
+ * allows startup recovery to remove interrupted writes on Android 9 (which
+ * has no IS_PENDING) and to finish publishing a completed pending row on Q+.
  */
 internal object MediaStorePhotoOutput {
+    private const val JOURNAL_PREFS = "photo_output_journal"
+    private const val KEY_URI = "uri"
+    private const val KEY_PHASE = "phase"
+    private const val PHASE_WRITING = "writing"
+    private const val PHASE_READY = "ready"
+
     data class Transaction internal constructor(
         val uri: Uri,
         internal val outputStream: OutputStream
@@ -33,7 +39,8 @@ internal object MediaStorePhotoOutput {
         callbackExecutor: Executor,
         callback: (Transaction?, Exception?) -> Unit
     ) {
-        val resolver = context.applicationContext.contentResolver
+        val appContext = context.applicationContext
+        val resolver = appContext.contentResolver
         ioExecutor.execute {
             var uri: Uri? = null
             try {
@@ -50,6 +57,13 @@ internal object MediaStorePhotoOutput {
                 }
                 uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
                     ?: throw IOException("MediaStore tidak dapat membuat file foto.")
+
+                // Persist the exact URI before CameraX receives the stream.
+                if (!writeJournal(appContext, uri, PHASE_WRITING)) {
+                    deleteOwnedRow(resolver, uri)
+                    throw IOException("Tidak dapat mencatat transaksi penyimpanan foto.")
+                }
+
                 val outputStream = resolver.openOutputStream(uri, "w")
                     ?: throw IOException("MediaStore tidak dapat membuka file foto.")
                 val transaction = Transaction(uri, outputStream)
@@ -58,8 +72,9 @@ internal object MediaStorePhotoOutput {
                 uri?.let {
                     try {
                         deleteOwnedRow(resolver, it)
+                        clearJournal(appContext, it)
                     } catch (_: Exception) {
-                        // Best-effort cleanup after a failed transaction setup.
+                        // Keep the journal if exact-row cleanup failed.
                     }
                 }
                 callbackExecutor.execute { callback(null, error) }
@@ -74,53 +89,116 @@ internal object MediaStorePhotoOutput {
         callbackExecutor: Executor,
         callback: (Boolean) -> Unit
     ) {
-        val resolver = context.applicationContext.contentResolver
+        val appContext = context.applicationContext
+        val resolver = appContext.contentResolver
         ioExecutor.execute {
             var success = false
             try {
                 transaction.outputStream.close()
-                if (publish) {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        val values = ContentValues().apply {
-                            put(MediaStore.Images.Media.IS_PENDING, 0)
-                        }
-                        success = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                            resolver.update(
-                                transaction.uri,
-                                values,
-                                Bundle().apply {
-                                    putInt(
-                                        MediaStore.QUERY_ARG_MATCH_PENDING,
-                                        MediaStore.MATCH_INCLUDE
-                                    )
-                                }
-                            ) > 0
-                        } else {
-                            resolver.update(
-                                MediaStore.setIncludePending(transaction.uri),
-                                values,
-                                null,
-                                null
-                            ) > 0
-                        }
+                if (publish && writeJournal(appContext, transaction.uri, PHASE_READY)) {
+                    success = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        publishPendingRow(resolver, transaction.uri)
                     } else {
-                        success = true
+                        // Legacy MediaStore rows are visible immediately; the
+                        // durable READY phase protects completed writes at restart.
+                        true
                     }
                 }
             } catch (_: Exception) {
                 success = false
             }
 
-            if (!success) {
+            if (success) {
+                clearJournal(appContext, transaction.uri)
+            } else {
                 try {
                     deleteOwnedRow(resolver, transaction.uri)
+                    clearJournal(appContext, transaction.uri)
                 } catch (_: Exception) {
-                    // Best-effort cleanup; startup recovery handles old pending rows on Q+.
+                    // Leave the exact URI journaled for the next startup recovery.
                 }
             }
             callbackExecutor.execute { callback(success) }
         }
     }
+
+    /**
+     * Recovers the single still-photo transaction that may have been interrupted
+     * by process death. WRITING is discarded; READY is preserved and published.
+     */
+    fun recoverInterrupted(context: Context) {
+        val appContext = context.applicationContext
+        val preferences = appContext.getSharedPreferences(JOURNAL_PREFS, Context.MODE_PRIVATE)
+        val uriString = preferences.getString(KEY_URI, null) ?: return
+        val phase = preferences.getString(KEY_PHASE, PHASE_WRITING) ?: PHASE_WRITING
+        val uri = try {
+            Uri.parse(uriString)
+        } catch (_: Exception) {
+            clearJournal(appContext, null)
+            return
+        }
+
+        ioExecutor.execute {
+            val resolver = appContext.contentResolver
+            val recovered = try {
+                if (phase == PHASE_READY) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        publishPendingRow(resolver, uri)
+                    } else {
+                        true
+                    }
+                } else {
+                    deleteOwnedRow(resolver, uri)
+                    true
+                }
+            } catch (_: Exception) {
+                false
+            }
+
+            if (recovered) clearJournal(appContext, uri)
+        }
+    }
+
+    private fun publishPendingRow(
+        resolver: android.content.ContentResolver,
+        uri: Uri
+    ): Boolean {
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.IS_PENDING, 0)
+        }
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            resolver.update(
+                uri,
+                values,
+                Bundle().apply {
+                    putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_INCLUDE)
+                }
+            ) > 0
+        } else {
+            resolver.update(
+                MediaStore.setIncludePending(uri),
+                values,
+                null,
+                null
+            ) > 0
+        }
+    }
+
+    private fun writeJournal(context: Context, uri: Uri, phase: String): Boolean =
+        context.getSharedPreferences(JOURNAL_PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_URI, uri.toString())
+            .putString(KEY_PHASE, phase)
+            .commit()
+
+    private fun clearJournal(context: Context, expectedUri: Uri?) {
+        val preferences = context.getSharedPreferences(JOURNAL_PREFS, Context.MODE_PRIVATE)
+        if (expectedUri != null &&
+            preferences.getString(KEY_URI, null) != expectedUri.toString()
+        ) return
+        preferences.edit().remove(KEY_URI).remove(KEY_PHASE).commit()
+    }
+
     private fun deleteOwnedRow(
         resolver: android.content.ContentResolver,
         uri: Uri
@@ -137,5 +215,4 @@ internal object MediaStorePhotoOutput {
             else -> resolver.delete(uri, null, null)
         }
     }
-
 }
