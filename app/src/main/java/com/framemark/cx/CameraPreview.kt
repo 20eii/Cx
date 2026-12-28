@@ -47,13 +47,15 @@ fun CameraPreview(modifier: Modifier = Modifier) {
         mutableStateOf<CameraXSession.State>(CameraXSession.State.Idle)
     }
     var displayRotation by remember { mutableStateOf(Surface.ROTATION_0) }
+    var cameraStatus by remember { mutableStateOf<CameraConnectionStatus>(CameraConnectionStatus.Connecting) }
     val session = remember(context, lifecycleOwner, previewView) {
         CameraXSession(
             context = context,
             lifecycleOwner = lifecycleOwner,
             previewView = previewView,
             onStateChanged = { sessionState = it },
-            onRotationChanged = { displayRotation = it }
+            onRotationChanged = { displayRotation = it },
+            onCameraStatusChanged = { cameraStatus = it }
         )
     }
 
@@ -84,6 +86,17 @@ fun CameraPreview(modifier: Modifier = Modifier) {
         AndroidView(
             factory = { previewView },
             modifier = Modifier.fillMaxSize()
+        )
+
+        Text(
+            text = when (cameraStatus) {
+                CameraConnectionStatus.Connecting -> "Menghubungkan kamera…"
+                CameraConnectionStatus.Ready -> "Kamera siap"
+                CameraConnectionStatus.WaitingForOtherApp -> "Kamera sedang digunakan aplikasi lain. Menunggu tersedia…"
+                is CameraConnectionStatus.Unavailable -> "Kamera tidak tersedia (kode ${cameraStatus.errorCode}). Periksa akses kamera atau tutup aplikasi lain."
+            },
+            color = if (cameraStatus is CameraConnectionStatus.Ready) Color.Green else Color.White,
+            modifier = Modifier.align(Alignment.TopStart).padding(12.dp)
         )
 
         Text(
@@ -179,11 +192,12 @@ fun CameraPreview(modifier: Modifier = Modifier) {
             CameraXSession.State.StartingVideo,
             CameraXSession.State.FinalizingVideo -> Unit
             else -> {
-                val canCapture = sessionState is CameraXSession.State.Running ||
+                val canCapture = cameraStatus is CameraConnectionStatus.Ready &&
+                    (sessionState is CameraXSession.State.Running ||
                     sessionState is CameraXSession.State.PhotoSaved ||
                     sessionState is CameraXSession.State.PhotoFailed ||
                     sessionState is CameraXSession.State.VideoSaved ||
-                    sessionState is CameraXSession.State.VideoFailed
+                    sessionState is CameraXSession.State.VideoFailed)
                 if (canCapture) {
                     Row(
                         modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 36.dp),
