@@ -19,7 +19,8 @@ Clean Android CameraX foundation using Kotlin and Jetpack Compose.
 - Initial binding waits until PreviewView has a valid non-zero viewport; pending layout callbacks are removed on successful bind, startup failure, or teardown.
 - Layout-size and display-rotation changes are detected against the last bound viewport. CameraX use cases are rebound with a fresh ViewPort only when safe; refresh is deferred until an active photo/video operation completes, and until the host is STARTED.
 - Display target rotations continue to update immediately, including during recording. If the viewport changes mid-recording, the active clip is not interrupted; the shared crop is refreshed after Finalize.
-- VideoCapture uses MIRROR_MODE_ON_FRONT_ONLY so front-camera video follows the default mirrored PreviewView while rear-camera video remains unmirrored. Photo mirroring remains a separate behavior to verify.
+- VideoCapture uses MIRROR_MODE_ON_FRONT_ONLY so front-camera video follows the default mirrored PreviewView while rear-camera video remains unmirrored.
+- Front-camera photos set ImageCapture.Metadata.reversedHorizontal in JPEG EXIF so compatible image viewers display them mirrored like PreviewView; rear-camera photos keep this flag disabled. This is EXIF orientation metadata, not a pixel-level rewrite, so viewers that ignore EXIF may display the unmirrored sensor image.
 
 ## Build
 Open this repository in Android Studio with JDK 17 and allow Gradle sync.
@@ -27,7 +28,7 @@ Open this repository in Android Studio with JDK 17 and allow Gradle sync.
 ## Next milestones
 1. Add runtime microphone permission and optional audio recording.
 2. Add flash/torch controls and structured capability checks.
-3. Verify front-camera photo mirror behavior and decide whether it should match the mirrored preview.
+3. Validate front-camera photo EXIF mirroring and front-camera video mirroring on physical devices; confirm how the target gallery handles EXIF orientation.
 4. Validate behavior on physical devices, including Samsung Galaxy A51, across portrait, reverse portrait, and both landscape orientations.
 
 No build, tests, lint, or CI are run automatically as part of this work.
