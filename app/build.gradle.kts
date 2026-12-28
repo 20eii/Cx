@@ -31,7 +31,7 @@ android {
 }
 
 dependencies {
-    val camerax = "1.4.2"
+    val camerax = "1.5.3"
 
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.activity:activity-compose:1.10.0")
