@@ -38,7 +38,8 @@ internal class CameraXSession(
     context: Context,
     private val lifecycleOwner: LifecycleOwner,
     private val previewView: PreviewView,
-    private val onStateChanged: (State) -> Unit
+    private val onStateChanged: (State) -> Unit,
+    private val onRotationChanged: (Int) -> Unit
 ) {
     sealed interface State {
         data object Idle : State
@@ -161,6 +162,7 @@ internal class CameraXSession(
     private fun updateTargetRotations() {
         if (stopped) return
         val rotation = currentDisplayRotation()
+        onRotationChanged(rotation)
         ownedPreview?.targetRotation = rotation
         ownedImageCapture?.targetRotation = rotation
         ownedVideoCapture?.targetRotation = rotation
