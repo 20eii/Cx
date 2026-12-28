@@ -11,16 +11,24 @@ import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.video.FallbackStrategy
+import androidx.camera.video.MediaStoreOutputOptions
+import androidx.camera.video.Quality
+import androidx.camera.video.QualitySelector
+import androidx.camera.video.Recorder
+import androidx.camera.video.Recording
+import androidx.camera.video.VideoCapture
+import androidx.camera.video.VideoRecordEvent
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
 import java.util.concurrent.Executor
 
 /**
- * Owns the Preview and ImageCapture use cases for one lifecycle/PreviewView pair.
+ * Owns Preview, ImageCapture, and VideoCapture for one lifecycle/PreviewView pair.
  *
  * All CameraX binding and callbacks are serialized on the main executor.
- * A generation token prevents a late provider callback from binding after stop().
+ * A generation token prevents late callbacks from updating a stopped session.
  */
 internal class CameraXSession(
     context: Context,
@@ -35,6 +43,12 @@ internal class CameraXSession(
         data object CapturingPhoto : State
         data class PhotoSaved(val displayName: String) : State
         data class PhotoFailed(val message: String) : State
+        data object StartingVideo : State
+        data object RecordingVideo : State
+        data object PausedVideo : State
+        data object FinalizingVideo : State
+        data class VideoSaved(val displayName: String) : State
+        data class VideoFailed(val message: String) : State
         data class Failed(val message: String) : State
     }
 
@@ -46,6 +60,8 @@ internal class CameraXSession(
     private var provider: ProcessCameraProvider? = null
     private var ownedPreview: Preview? = null
     private var ownedImageCapture: ImageCapture? = null
+    private var ownedVideoCapture: VideoCapture<Recorder>? = null
+    private var activeRecording: Recording? = null
 
     fun start() {
         if (!stopped) return
@@ -68,17 +84,30 @@ internal class CameraXSession(
                         .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
                         .setTargetRotation(rotation)
                         .build()
+                    val recorder = Recorder.Builder()
+                        .setQualitySelector(
+                            QualitySelector.from(
+                                Quality.FHD,
+                                FallbackStrategy.lowerQualityOrHigherThan(Quality.SD)
+                            )
+                        )
+                        .build()
+                    val videoCapture = VideoCapture.withOutput(recorder).also {
+                        it.targetRotation = rotation
+                    }
 
                     try {
                         cameraProvider.bindToLifecycle(
                             lifecycleOwner,
                             CameraSelector.DEFAULT_BACK_CAMERA,
                             preview,
-                            imageCapture
+                            imageCapture,
+                            videoCapture
                         )
                         provider = cameraProvider
                         ownedPreview = preview
                         ownedImageCapture = imageCapture
+                        ownedVideoCapture = videoCapture
                         onStateChanged(State.Running)
                     } catch (error: Exception) {
                         preview.setSurfaceProvider(null)
@@ -101,7 +130,7 @@ internal class CameraXSession(
 
     fun takePhoto() {
         val imageCapture = ownedImageCapture ?: return
-        if (stopped) return
+        if (stopped || activeRecording != null) return
 
         imageCapture.targetRotation = previewView.display?.rotation ?: imageCapture.targetRotation
         val resolver = appContext.contentResolver
@@ -150,21 +179,125 @@ internal class CameraXSession(
         }
     }
 
+    fun startRecording() {
+        val videoCapture = ownedVideoCapture ?: return
+        if (stopped || activeRecording != null) return
+
+        videoCapture.targetRotation = previewView.display?.rotation ?: videoCapture.targetRotation
+        val displayName = "CX_${System.currentTimeMillis()}.mp4"
+        val values = ContentValues().apply {
+            put(MediaStore.Video.Media.DISPLAY_NAME, displayName)
+            put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                put(
+                    MediaStore.Video.Media.RELATIVE_PATH,
+                    "${Environment.DIRECTORY_MOVIES}/Cx"
+                )
+            }
+        }
+        val outputOptions = MediaStoreOutputOptions.Builder(
+            appContext.contentResolver,
+            MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+        ).setContentValues(values).build()
+
+        val requestGeneration = generation
+        onStateChanged(State.StartingVideo)
+        try {
+            activeRecording = videoCapture.output
+                .prepareRecording(appContext, outputOptions)
+                .start(mainExecutor) { event ->
+                    if (stopped || requestGeneration != generation) return@start
+                    when (event) {
+                        is VideoRecordEvent.Start -> onStateChanged(State.RecordingVideo)
+                        is VideoRecordEvent.Pause -> onStateChanged(State.PausedVideo)
+                        is VideoRecordEvent.Resume -> onStateChanged(State.RecordingVideo)
+                        is VideoRecordEvent.Finalize -> {
+                            activeRecording = null
+                            if (event.hasError()) {
+                                onStateChanged(
+                                    State.VideoFailed(
+                                        "Video gagal diselesaikan (kode ${event.error})."
+                                    )
+                                )
+                            } else {
+                                onStateChanged(State.VideoSaved(displayName))
+                            }
+                        }
+                    }
+                }
+        } catch (error: Exception) {
+            activeRecording = null
+            onStateChanged(
+                State.VideoFailed(error.message ?: "Tidak dapat memulai rekaman.")
+            )
+        }
+    }
+
+    fun pauseRecording() {
+        if (stopped) return
+        try {
+            activeRecording?.pause()
+        } catch (error: Exception) {
+            onStateChanged(
+                State.VideoFailed(error.message ?: "Tidak dapat menjeda rekaman.")
+            )
+        }
+    }
+
+    fun resumeRecording() {
+        if (stopped) return
+        try {
+            activeRecording?.resume()
+        } catch (error: Exception) {
+            onStateChanged(
+                State.VideoFailed(error.message ?: "Tidak dapat melanjutkan rekaman.")
+            )
+        }
+    }
+
+    fun stopRecording() {
+        if (stopped) return
+        val recording = activeRecording ?: return
+        onStateChanged(State.FinalizingVideo)
+        try {
+            recording.stop()
+        } catch (error: Exception) {
+            activeRecording = null
+            onStateChanged(
+                State.VideoFailed(error.message ?: "Tidak dapat menghentikan rekaman.")
+            )
+        }
+    }
+
     fun stop() {
         if (stopped) return
         stopped = true
         generation++
 
+        val recording = activeRecording
+        activeRecording = null
+        try {
+            recording?.stop()
+        } catch (_: Exception) {
+            // Best-effort stop while the owning UI/lifecycle is being disposed.
+        }
+
         val currentProvider = provider
         val currentPreview = ownedPreview
         val currentImageCapture = ownedImageCapture
+        val currentVideoCapture = ownedVideoCapture
         provider = null
         ownedPreview = null
         ownedImageCapture = null
+        ownedVideoCapture = null
 
         if (currentProvider != null) {
             try {
-                val ownedUseCases = listOfNotNull(currentPreview, currentImageCapture)
+                val ownedUseCases = listOfNotNull(
+                    currentPreview,
+                    currentImageCapture,
+                    currentVideoCapture
+                )
                 if (ownedUseCases.isNotEmpty()) {
                     currentProvider.unbind(*ownedUseCases.toTypedArray())
                 }
