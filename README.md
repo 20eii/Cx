@@ -15,6 +15,7 @@ Clean Android CameraX foundation using Kotlin and Jetpack Compose.
 - Video is saved as MP4 in Movies/Cx through MediaStore.
 - Video controls support start, pause, resume, and stop.
 - The UI waits for CameraX's Finalize event before reporting a video as saved.
+- Video finalization distinguishes valid partial outputs (file-size limit, duration limit, or inactive source) from malformed outputs. For insufficient storage, the app checks CameraX's output URI to explain whether a media row was produced; malformed outputs are deleted best-effort from MediaStore.
 - Video capture is currently silent; microphone access and audio recording will be added as a separate opt-in step.
 - Generation token prevents late provider/capture callbacks from updating a stopped session.
 - CameraX use cases remain lifecycle-bound across background/foreground transitions; host start refreshes display/viewport state, while host stop unregisters display listeners and requests finalization of an active video clip.
