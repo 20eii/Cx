@@ -78,6 +78,7 @@ internal class CameraXSession(
     private var ownedImageCapture: ImageCapture? = null
     private var ownedVideoCapture: VideoCapture<Recorder>? = null
     private var activeRecording: Recording? = null
+    private var pendingVideoFailure: String? = null
 
     fun start() {
         if (!stopped) return
@@ -241,6 +242,7 @@ internal class CameraXSession(
         ).setContentValues(values).build()
 
         val requestGeneration = generation
+        pendingVideoFailure = null
         onStateChanged(State.StartingVideo)
         try {
             activeRecording = videoCapture.output
@@ -253,14 +255,16 @@ internal class CameraXSession(
                         is VideoRecordEvent.Resume -> onStateChanged(State.RecordingVideo)
                         is VideoRecordEvent.Finalize -> {
                             activeRecording = null
-                            if (event.hasError()) {
-                                onStateChanged(
+                            val failure = pendingVideoFailure
+                            pendingVideoFailure = null
+                            when {
+                                failure != null -> onStateChanged(State.VideoFailed(failure))
+                                event.hasError() -> onStateChanged(
                                     State.VideoFailed(
                                         "Video gagal diselesaikan (kode ${event.error})."
                                     )
                                 )
-                            } else {
-                                onStateChanged(State.VideoSaved(displayName))
+                                else -> onStateChanged(State.VideoSaved(displayName))
                             }
                         }
                         is VideoRecordEvent.Status -> Unit
@@ -269,8 +273,34 @@ internal class CameraXSession(
                 }
         } catch (error: Exception) {
             activeRecording = null
+            pendingVideoFailure = null
             onStateChanged(
                 State.VideoFailed(error.message ?: "Tidak dapat memulai rekaman.")
+            )
+        }
+    }
+
+    /** Stop an active recording after a pause/resume failure and wait for Finalize. */
+    private fun failActiveRecording(message: String) {
+        val recording = activeRecording
+        if (recording == null) {
+            pendingVideoFailure = null
+            onStateChanged(State.VideoFailed(message))
+            return
+        }
+
+        pendingVideoFailure = message
+        onStateChanged(State.FinalizingVideo)
+        try {
+            recording.stop()
+        } catch (stopError: Exception) {
+            activeRecording = null
+            pendingVideoFailure = null
+            onStateChanged(
+                State.VideoFailed(
+                    "$message Tidak dapat menghentikan rekaman: " +
+                        (stopError.message ?: "kesalahan tidak diketahui.")
+                )
             )
         }
     }
@@ -280,9 +310,7 @@ internal class CameraXSession(
         try {
             activeRecording?.pause()
         } catch (error: Exception) {
-            onStateChanged(
-                State.VideoFailed(error.message ?: "Tidak dapat menjeda rekaman.")
-            )
+            failActiveRecording(error.message ?: "Tidak dapat menjeda rekaman.")
         }
     }
 
@@ -291,9 +319,7 @@ internal class CameraXSession(
         try {
             activeRecording?.resume()
         } catch (error: Exception) {
-            onStateChanged(
-                State.VideoFailed(error.message ?: "Tidak dapat melanjutkan rekaman.")
-            )
+            failActiveRecording(error.message ?: "Tidak dapat melanjutkan rekaman.")
         }
     }
 
@@ -305,6 +331,7 @@ internal class CameraXSession(
             recording.stop()
         } catch (error: Exception) {
             activeRecording = null
+            pendingVideoFailure = null
             onStateChanged(
                 State.VideoFailed(error.message ?: "Tidak dapat menghentikan rekaman.")
             )
@@ -319,6 +346,7 @@ internal class CameraXSession(
 
         val recording = activeRecording
         activeRecording = null
+        pendingVideoFailure = null
         try {
             recording?.stop()
         } catch (_: Exception) {
