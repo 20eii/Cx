@@ -521,7 +521,7 @@ internal class CameraXSession(
      * CameraX never has two competing bindings from this session.
      */
     fun switchCamera() {
-        if (stopped || !hostStarted || activeRecording != null || photoCaptureInProgress) return
+        if (stopped || !hostStarted || activeRecording != null || photoCaptureInProgress || pendingViewportRefresh) return
         val currentProvider = provider ?: return
         val targetLens = if (lensFacing == CameraSelector.LENS_FACING_BACK) {
             CameraSelector.LENS_FACING_FRONT
@@ -902,7 +902,7 @@ internal class CameraXSession(
      * so a tap cannot create an invalid point during startup or a rebind.
      */
     fun focusAt(x: Float, y: Float) {
-        if (stopped || !hostStarted || sessionNotReady()) return
+        if (stopped || !hostStarted || sessionNotReady() || pendingViewportRefresh) return
         if (previewView.width <= 0 || previewView.height <= 0) return
         if (previewView.previewStreamState.value != PreviewView.StreamState.STREAMING) return
         val camera = boundCamera ?: return
@@ -947,7 +947,7 @@ internal class CameraXSession(
 
     fun takePhoto() {
         val imageCapture = ownedImageCapture ?: return
-        if (stopped || !hostStarted || activeRecording != null || photoCaptureInProgress) return
+        if (stopped || !hostStarted || activeRecording != null || photoCaptureInProgress || pendingViewportRefresh) return
 
         updateTargetRotations()
         val displayName = "CX_${System.currentTimeMillis()}_${java.util.UUID.randomUUID().toString().replace("-", "")}.jpg"
@@ -1080,7 +1080,7 @@ internal class CameraXSession(
 
     fun startRecording() {
         val videoCapture = ownedVideoCapture ?: return
-        if (stopped || !hostStarted || activeRecording != null || photoCaptureInProgress) return
+        if (stopped || !hostStarted || activeRecording != null || photoCaptureInProgress || pendingViewportRefresh) return
 
         updateTargetRotations()
         val displayName = "CX_${System.currentTimeMillis()}_${java.util.UUID.randomUUID().toString().replace("-", "")}.mp4"
