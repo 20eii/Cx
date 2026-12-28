@@ -126,8 +126,13 @@ internal object MediaStorePhotoOutput {
                         deletePreparingRowsByName(resolver, displayName)
                     }
                     if (cleaned) {
-                        if (insertedUri != null) clearJournal(appContext, insertedUri)
-                        clearPreparingJournal(appContext, displayName)
+                        val journalCleared = if (insertedUri != null) {
+                            clearJournal(appContext, insertedUri) ||
+                                clearPreparingJournal(appContext, displayName)
+                        } else {
+                            clearPreparingJournal(appContext, displayName)
+                        }
+                        if (!journalCleared) recoveryReady = false
                     }
                 } catch (_: Exception) {
                     // Keep the intent/URI journal if exact-row cleanup failed.
@@ -166,14 +171,24 @@ internal object MediaStorePhotoOutput {
             }
 
             if (success) {
-                clearJournal(appContext, transaction.uri)
+                // The photo is already published; a journal-clear failure must
+                // not turn that saved photo into a reported capture failure.
+                // Keep the next capture blocked until startup recovery clears it.
+                if (!clearJournal(appContext, transaction.uri)) {
+                    recoveryReady = false
+                }
             } else {
                 try {
                     if (deleteOwnedRow(resolver, transaction.uri)) {
-                        clearJournal(appContext, transaction.uri)
+                        if (!clearJournal(appContext, transaction.uri)) {
+                            recoveryReady = false
+                        }
+                    } else {
+                        recoveryReady = false
                     }
                 } catch (error: Exception) {
                     if (failure == null) failure = error
+                    recoveryReady = false
                     // Leave the exact URI journaled for the next startup recovery.
                 }
             }
@@ -215,7 +230,7 @@ internal object MediaStorePhotoOutput {
                     uri == null -> false
                     phase == PHASE_READY -> {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                            publishPendingRow(resolver, uri)
+                            publishPendingRow(resolver, uri, allowMissing = true)
                         } else {
                             true
                         }
@@ -226,17 +241,24 @@ internal object MediaStorePhotoOutput {
                 false
             }
 
-            if (recovered) {
-                clearJournal(appContext, uri)
-                recoveryReady = true
+            val journalCleared = if (recovered) {
+                if (uri != null) {
+                    clearJournal(appContext, uri)
+                } else {
+                    displayName?.let { clearPreparingJournal(appContext, it) } ?: false
+                }
+            } else {
+                false
             }
-            onComplete(recovered)
+            recoveryReady = journalCleared
+            onComplete(recovered && journalCleared)
         }
     }
 
     private fun publishPendingRow(
         resolver: android.content.ContentResolver,
-        uri: Uri
+        uri: Uri,
+        allowMissing: Boolean = false
     ): Boolean {
         val values = ContentValues().apply {
             put(MediaStore.Images.Media.IS_PENDING, 0)
@@ -281,7 +303,9 @@ internal object MediaStorePhotoOutput {
         } ?: return false
         return cursor.use {
             if (!it.moveToFirst()) {
-                true
+                // Missing rows are acceptable during startup recovery after a
+                // previous publication/delete, but never prove a fresh save.
+                allowMissing
             } else {
                 val pendingColumn = it.getColumnIndex(MediaStore.MediaColumns.IS_PENDING)
                 pendingColumn >= 0 && it.getInt(pendingColumn) == 0
@@ -305,19 +329,27 @@ internal object MediaStorePhotoOutput {
             .putString(KEY_PHASE, phase)
             .commit()
 
-    private fun clearPreparingJournal(context: Context, expectedDisplayName: String) {
+    private fun clearPreparingJournal(context: Context, expectedDisplayName: String): Boolean {
         val preferences = context.getSharedPreferences(JOURNAL_PREFS, Context.MODE_PRIVATE)
-        if (preferences.getString(KEY_DISPLAY_NAME, null) != expectedDisplayName) return
-        preferences.edit().remove(KEY_URI).remove(KEY_DISPLAY_NAME).remove(KEY_PHASE).commit()
+        if (preferences.getString(KEY_DISPLAY_NAME, null) != expectedDisplayName) return false
+        return preferences.edit()
+            .remove(KEY_URI)
+            .remove(KEY_DISPLAY_NAME)
+            .remove(KEY_PHASE)
+            .commit()
     }
 
-    private fun clearJournal(context: Context, expectedUri: Uri?) {
+    private fun clearJournal(context: Context, expectedUri: Uri?): Boolean {
         val preferences = context.getSharedPreferences(JOURNAL_PREFS, Context.MODE_PRIVATE)
         if (expectedUri != null &&
             preferences.getString(KEY_URI, null) != expectedUri.toString()
-        ) return
-        if (expectedUri == null && preferences.getString(KEY_URI, null) != null) return
-        preferences.edit().remove(KEY_URI).remove(KEY_DISPLAY_NAME).remove(KEY_PHASE).commit()
+        ) return false
+        if (expectedUri == null && preferences.getString(KEY_URI, null) != null) return false
+        return preferences.edit()
+            .remove(KEY_URI)
+            .remove(KEY_DISPLAY_NAME)
+            .remove(KEY_PHASE)
+            .commit()
     }
 
     /**
