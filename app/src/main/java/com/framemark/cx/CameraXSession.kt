@@ -614,7 +614,8 @@ internal class CameraXSession(
     }
 
     /**
-     * Keep use-case target rotations aligned with the active display.
+     * Keep use-case target rotations aligned with physical device orientation,
+     * falling back to the display when orientation sensing is unavailable.
      * For Recorder output, CameraX applies a changed target rotation only to
      * recordings started after the change; an active clip keeps its start rotation.
      */
