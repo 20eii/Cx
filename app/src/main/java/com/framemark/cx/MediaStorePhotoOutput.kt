@@ -101,6 +101,7 @@ internal object MediaStorePhotoOutput {
                     // not succeed; recovery can still find the row by name.
                     if (deleteOwnedRow(resolver, uri)) {
                         clearJournal(appContext, uri)
+                        clearPreparingJournal(appContext, displayName)
                     }
                     throw IOException("Tidak dapat mencatat transaksi penyimpanan foto.")
                 }
@@ -125,11 +126,8 @@ internal object MediaStorePhotoOutput {
                         deletePreparingRowsByName(resolver, displayName)
                     }
                     if (cleaned) {
-                        if (insertedUri != null) {
-                            clearJournal(appContext, insertedUri)
-                        } else {
-                            clearPreparingJournal(appContext, displayName)
-                        }
+                        if (insertedUri != null) clearJournal(appContext, insertedUri)
+                        clearPreparingJournal(appContext, displayName)
                     }
                 } catch (_: Exception) {
                     // Keep the intent/URI journal if exact-row cleanup failed.
