@@ -911,6 +911,20 @@ internal class CameraXSession(
                     MediaStore.Video.Media.RELATIVE_PATH,
                     "${Environment.DIRECTORY_MOVIES}/Cx"
                 )
+            } else {
+                // Legacy MediaStore does not support RELATIVE_PATH. Pin the row
+                // to the same Movies/Cx directory used on Android 10 and newer.
+                val moviesDirectory = java.io.File(
+                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES),
+                    "Cx"
+                )
+                if (!moviesDirectory.exists() && !moviesDirectory.mkdirs()) {
+                    throw IllegalStateException("Tidak dapat membuat folder Movies/Cx.")
+                }
+                put(
+                    MediaStore.Video.Media.DATA,
+                    java.io.File(moviesDirectory, displayName).absolutePath
+                )
             }
         }
         val outputOptions = MediaStoreOutputOptions.Builder(
