@@ -62,6 +62,16 @@ internal data class CameraZoomStatus(
     val linearZoom: Float = 0f
 )
 
+internal data class CameraExposureStatus(
+    val supported: Boolean = false,
+    val minIndex: Int = 0,
+    val maxIndex: Int = 0,
+    val index: Int = 0,
+    val stepEv: Float = 0f
+) {
+    val exposureEv: Float get() = index * stepEv
+}
+
 internal class CameraXSession(
     context: Context,
     private val lifecycleOwner: LifecycleOwner,
@@ -71,6 +81,7 @@ internal class CameraXSession(
     private val onCameraStatusChanged: (CameraConnectionStatus) -> Unit,
     private val onFlashStatusChanged: (CameraFlashStatus) -> Unit,
     private val onZoomStatusChanged: (CameraZoomStatus) -> Unit,
+    private val onExposureStatusChanged: (CameraExposureStatus) -> Unit,
     private val onFocusStatusChanged: (Boolean?) -> Unit
 ) {
     sealed interface State {
@@ -277,6 +288,7 @@ internal class CameraXSession(
             ownedPreview = preview
             ownedImageCapture = imageCapture
             ownedVideoCapture = videoCapture
+            publishExposureStatus(camera)
             lastBoundViewportSignature = currentViewportSignature()
             updateTargetRotations()
             onStateChanged(State.Running)
@@ -384,6 +396,7 @@ internal class CameraXSession(
         hasFlashUnit = false
         onFlashStatusChanged(CameraFlashStatus())
         onZoomStatusChanged(CameraZoomStatus())
+        onExposureStatusChanged(CameraExposureStatus())
         onFocusStatusChanged(null)
     }
 
@@ -638,6 +651,53 @@ internal class CameraXSession(
             )
         } catch (_: Exception) {
             // The camera may be closing during lifecycle or lens transitions.
+        }
+    }
+
+    private fun publishExposureStatus(camera: androidx.camera.core.Camera) {
+        val exposure = camera.cameraInfo.exposureState
+        val range = exposure.exposureCompensationRange
+        onExposureStatusChanged(
+            CameraExposureStatus(
+                supported = exposure.isExposureCompensationSupported && range.lower < range.upper,
+                minIndex = range.lower,
+                maxIndex = range.upper,
+                index = exposure.exposureCompensationIndex.coerceIn(range.lower, range.upper),
+                stepEv = exposure.exposureCompensationStep.toFloat()
+            )
+        )
+    }
+
+    /** Set a device-supported exposure index; CameraX applies only the latest pending request. */
+    fun setExposureCompensationIndex(index: Int) {
+        if (stopped) return
+        val camera = boundCamera ?: return
+        val exposure = camera.cameraInfo.exposureState
+        val range = exposure.exposureCompensationRange
+        if (!exposure.isExposureCompensationSupported || !range.contains(index)) return
+        val requestGeneration = generation
+        try {
+            val exposureFuture = camera.cameraControl.setExposureCompensationIndex(index)
+            exposureFuture.addListener(
+                {
+                    if (stopped || requestGeneration != generation || boundCamera !== camera) {
+                        return@addListener
+                    }
+                    try {
+                        exposureFuture.get()
+                        // Read the actual state after CameraX completes the latest request.
+                        publishExposureStatus(camera)
+                    } catch (_: Exception) {
+                        // Superseded requests are expected while the slider is moving.
+                        publishExposureStatus(camera)
+                    }
+                },
+                mainExecutor
+            )
+        } catch (_: Exception) {
+            if (!stopped && requestGeneration == generation && boundCamera === camera) {
+                publishExposureStatus(camera)
+            }
         }
     }
 
