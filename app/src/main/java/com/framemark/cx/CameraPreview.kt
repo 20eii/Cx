@@ -70,6 +70,8 @@ fun CameraPreview(modifier: Modifier = Modifier) {
 
     val tapGestureDetector = remember(context, session) {
         GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(event: MotionEvent): Boolean = true
+
             override fun onSingleTapUp(event: MotionEvent): Boolean {
                 session.focusAt(event.x, event.y)
                 return true
