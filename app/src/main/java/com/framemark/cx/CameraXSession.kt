@@ -813,13 +813,13 @@ internal class CameraXSession(
                 return@prepare
             }
 
-            val outputOptions = ImageCapture.OutputFileOptions.Builder(
-                transaction.outputStream
-            )
-                .setMetadata(photoMetadata)
-                .build()
-
             try {
+                val outputOptions = ImageCapture.OutputFileOptions.Builder(
+                    transaction.outputStream
+                )
+                    .setMetadata(photoMetadata)
+                    .build()
+
                 imageCapture.takePicture(
                     outputOptions,
                     mainExecutor,
