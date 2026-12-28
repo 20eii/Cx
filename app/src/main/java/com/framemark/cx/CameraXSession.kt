@@ -108,7 +108,7 @@ internal class CameraXSession(
     private val lifecycleOwner: LifecycleOwner,
     private val previewView: PreviewView,
     private val onStateChanged: (State) -> Unit,
-    private val onRotationChanged: (Int) -> Unit,
+    private val onTargetRotationChanged: (Int) -> Unit,
     private val onOrientationDiagnosticChanged: (String) -> Unit,
     private val onCameraStatusChanged: (CameraConnectionStatus) -> Unit,
     private val onFlashStatusChanged: (CameraFlashStatus) -> Unit,
@@ -733,7 +733,7 @@ internal class CameraXSession(
         val rotation = rotationOverride
             ?: orientationTargetRotation
             ?: currentDisplayRotation()
-        onRotationChanged(rotation)
+        onTargetRotationChanged(rotation)
         ownedPreview?.targetRotation = rotation
         // takePicture() snapshots ImageCapture.targetRotation when it is invoked.
         // Keep that value stable while the async MediaStore transaction is being
