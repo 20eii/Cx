@@ -12,7 +12,7 @@ Clean Android CameraX foundation using Kotlin and Jetpack Compose.
 - Video capture is currently silent; microphone access and audio recording will be added as a separate opt-in step.
 - Generation token prevents late provider/capture callbacks from updating a stopped session.
 - Teardown stops the active recording and unbinds only use cases owned by this session.
-- Still and video target rotations are refreshed from the PreviewView display rotation when capture/recording starts.
+- Preview, still-photo, and video target rotations follow the active PreviewView display rotation; a display listener updates them when the screen rotates, including during an active recording.
 - PreviewView uses FILL_CENTER and COMPATIBLE mode; no manual preview rotation.
 
 ## Build
@@ -20,8 +20,7 @@ Open this repository in Android Studio with JDK 17 and allow Gradle sync.
 
 ## Next milestones
 1. Add runtime microphone permission and optional audio recording.
-2. Handle display rotation changes throughout an active session for still/video target rotation.
-3. Add camera switching, flash/torch controls, and structured capability checks.
-4. Validate behavior on physical devices, including Samsung Galaxy A51.
+2. Add camera switching, flash/torch controls, and structured capability checks.
+3. Validate behavior on physical devices, including Samsung Galaxy A51, across portrait, reverse portrait, and both landscape orientations.
 
 No build, tests, lint, or CI are run automatically as part of this work.
