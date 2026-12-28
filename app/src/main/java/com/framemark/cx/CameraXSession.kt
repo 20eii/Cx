@@ -135,6 +135,7 @@ internal class CameraXSession(
             if (orientationTargetRotation == rotation) return
             orientationTargetRotation = rotation
             updateTargetRotations(rotation)
+            checkViewportChanged()
         }
     }
 
@@ -187,7 +188,7 @@ internal class CameraXSession(
 
                 try {
                     val cameraProvider = providerFuture.get()
-                    val rotation = currentDisplayRotation()
+                    val rotation = currentTargetRotation()
                     val preview = Preview.Builder()
                         .setTargetRotation(rotation)
                         .build()
@@ -279,7 +280,10 @@ internal class CameraXSession(
         requestGeneration: Int
     ) {
         if (stopped || requestGeneration != generation) return
-        val viewPort = previewView.viewPort ?: return
+        // Use the same physical target rotation as the use cases. The default
+        // PreviewView.viewPort follows display rotation and can be stale when
+        // auto-rotate is disabled or the app handles orientation config changes.
+        val viewPort = previewView.getViewPort(currentTargetRotation()) ?: return
 
         pendingViewportListener?.let(previewView::removeOnLayoutChangeListener)
         pendingViewportListener = null
@@ -583,9 +587,13 @@ internal class CameraXSession(
     private fun currentDisplayRotation(): Int =
         previewView.display?.rotation ?: Surface.ROTATION_0
 
+    private fun currentTargetRotation(): Int =
+        orientationTargetRotation ?: currentDisplayRotation()
+
     private fun currentViewportSignature(): String =
         "${previewView.width}x${previewView.height}@" +
-            "${currentDisplayRotation()}:${previewView.scaleType}:${previewView.layoutDirection}"
+            "target=${currentTargetRotation()},display=${currentDisplayRotation()}:" +
+            "${previewView.scaleType}:${previewView.layoutDirection}"
 
     /**
      * A UseCaseGroup's ViewPort is fixed at bind time. Rebind after a layout/
