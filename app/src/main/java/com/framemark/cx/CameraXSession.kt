@@ -16,6 +16,7 @@ import androidx.camera.core.CameraSelector
 import androidx.camera.core.CameraState
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
+import androidx.camera.core.MirrorMode
 import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ZoomState
 import androidx.camera.core.Preview
@@ -210,7 +211,7 @@ internal class CameraXSession(
                     // Match PreviewView's default front-camera mirror behavior.
                     // Rear-camera recordings remain unmirrored.
                     val videoCapture = VideoCapture.Builder(recorder)
-                        .setMirrorMode(VideoCapture.MIRROR_MODE_ON_FRONT_ONLY)
+                        .setMirrorMode(MirrorMode.MIRROR_MODE_ON_FRONT_ONLY)
                         .build()
                         .also {
                             it.targetRotation = rotation
@@ -554,7 +555,8 @@ internal class CameraXSession(
     private fun registerOrientationListener() {
         if (orientationListenerEnabled || !hostStarted || stopped) return
         if (!orientationEventListener.canDetectOrientation()) return
-        orientationListenerEnabled = orientationEventListener.enable()
+        orientationEventListener.enable()
+        orientationListenerEnabled = true
     }
 
     private fun unregisterOrientationListener() {
