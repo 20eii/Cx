@@ -82,13 +82,13 @@ internal class CameraXSession(
         if (!stopped) return
         stopped = false
         val requestGeneration = ++generation
-        displayManager.registerDisplayListener(
-            displayListener,
-            Handler(Looper.getMainLooper())
-        )
         onStateChanged(State.Starting)
 
         try {
+            displayManager.registerDisplayListener(
+                displayListener,
+                Handler(Looper.getMainLooper())
+            )
             val providerFuture = ProcessCameraProvider.getInstance(appContext)
             providerFuture.addListener({
                 if (stopped || requestGeneration != generation) return@addListener
@@ -100,8 +100,8 @@ internal class CameraXSession(
                         .setTargetRotation(rotation)
                         .build()
                         .also {
-                        it.surfaceProvider = previewView.surfaceProvider
-                    }
+                            it.surfaceProvider = previewView.surfaceProvider
+                        }
                     val imageCapture = ImageCapture.Builder()
                         .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
                         .setTargetRotation(rotation)
