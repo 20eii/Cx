@@ -12,8 +12,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
@@ -335,6 +338,8 @@ fun CameraPreview(modifier: Modifier = Modifier) {
             Column(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
+                    .heightIn(max = maxHeight - 16.dp)
+                    .verticalScroll(rememberScrollState())
                     .padding(8.dp)
                     .background(Color.Black.copy(alpha = 0.58f))
                     .padding(8.dp),
