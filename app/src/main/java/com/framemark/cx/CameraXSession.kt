@@ -94,6 +94,7 @@ internal class CameraXSession(
     private var pendingVideoFailure: String? = null
     private var teardownPending = false
     private var teardownRecordingGeneration: Int? = null
+    private var restartAfterTeardown = false
     private var displayListenerRegistered = false
 
     fun start() {
@@ -181,7 +182,16 @@ internal class CameraXSession(
         val observer = Observer<CameraState> { cameraState ->
             if (stopped) return@Observer
 
-            val errorCode = cameraState.error?.code
+            val error = cameraState.error
+            val errorCode = error?.code
+
+            // CameraState can report an error even while Type is OPEN.
+            // Critical errors must take precedence over the connection type.
+            if (error?.type == CameraState.ErrorType.CRITICAL) {
+                onCameraStatusChanged(CameraConnectionStatus.Unavailable(errorCode!!))
+                return@Observer
+            }
+
             when (cameraState.type) {
                 CameraState.Type.OPEN -> onCameraStatusChanged(CameraConnectionStatus.Ready)
                 CameraState.Type.OPENING -> {
@@ -196,8 +206,12 @@ internal class CameraXSession(
                 CameraState.Type.PENDING_OPEN ->
                     onCameraStatusChanged(CameraConnectionStatus.WaitingForOtherApp)
                 CameraState.Type.CLOSING, CameraState.Type.CLOSED -> {
-                    if (errorCode != null) {
-                        onCameraStatusChanged(CameraConnectionStatus.Unavailable(errorCode))
+                    when (errorCode) {
+                        CameraState.ERROR_CAMERA_IN_USE,
+                        CameraState.ERROR_MAX_CAMERAS_IN_USE ->
+                            onCameraStatusChanged(CameraConnectionStatus.WaitingForOtherApp)
+                        null -> onCameraStatusChanged(CameraConnectionStatus.Connecting)
+                        else -> onCameraStatusChanged(CameraConnectionStatus.Unavailable(errorCode))
                     }
                 }
             }
@@ -214,6 +228,20 @@ internal class CameraXSession(
         }
         cameraStateObserver = null
         boundCamera = null
+    }
+
+    /**
+     * Recreate this session's use cases after the user addresses a critical
+     * camera error. If a clip is active, teardown waits for its Finalize event.
+     */
+    fun retryCamera() {
+        if (stopped) {
+            start()
+            return
+        }
+        restartAfterTeardown = true
+        onCameraStatusChanged(CameraConnectionStatus.Connecting)
+        stop()
     }
 
     /**
@@ -546,5 +574,9 @@ internal class CameraXSession(
             }
         }
         onStateChanged(State.Idle)
+        if (restartAfterTeardown) {
+            restartAfterTeardown = false
+            start()
+        }
     }
 }
