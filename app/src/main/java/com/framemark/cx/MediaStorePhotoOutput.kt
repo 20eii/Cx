@@ -4,6 +4,9 @@ import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
 import android.os.Bundle
+import android.database.sqlite.SQLiteFullException
+import android.system.ErrnoException
+import android.system.OsConstants
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
@@ -75,7 +78,9 @@ internal object MediaStorePhotoOutput {
 
                 // Persist the exact URI before CameraX receives the stream.
                 if (!writeJournal(appContext, uri, PHASE_WRITING)) {
-                    deleteOwnedRow(resolver, uri)
+                    if (deleteOwnedRow(resolver, uri)) {
+                        clearJournal(appContext, uri)
+                    }
                     throw IOException("Tidak dapat mencatat transaksi penyimpanan foto.")
                 }
 
@@ -86,8 +91,9 @@ internal object MediaStorePhotoOutput {
             } catch (error: Exception) {
                 uri?.let {
                     try {
-                        deleteOwnedRow(resolver, it)
-                        clearJournal(appContext, it)
+                        if (deleteOwnedRow(resolver, it)) {
+                            clearJournal(appContext, it)
+                        }
                     } catch (_: Exception) {
                         // Keep the journal if exact-row cleanup failed.
                     }
@@ -127,8 +133,9 @@ internal object MediaStorePhotoOutput {
                 clearJournal(appContext, transaction.uri)
             } else {
                 try {
-                    deleteOwnedRow(resolver, transaction.uri)
-                    clearJournal(appContext, transaction.uri)
+                    if (deleteOwnedRow(resolver, transaction.uri)) {
+                        clearJournal(appContext, transaction.uri)
+                    }
                 } catch (_: Exception) {
                     // Leave the exact URI journaled for the next startup recovery.
                 }
@@ -164,7 +171,6 @@ internal object MediaStorePhotoOutput {
                     }
                 } else {
                     deleteOwnedRow(resolver, uri)
-                    true
                 }
             } catch (_: Exception) {
                 false
@@ -217,8 +223,8 @@ internal object MediaStorePhotoOutput {
     private fun deleteOwnedRow(
         resolver: android.content.ContentResolver,
         uri: Uri
-    ) {
-        when {
+    ): Boolean {
+        val deleted = when {
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> resolver.delete(
                 uri,
                 Bundle().apply {
@@ -229,5 +235,54 @@ internal object MediaStorePhotoOutput {
                 resolver.delete(MediaStore.setIncludePending(uri), null, null)
             else -> resolver.delete(uri, null, null)
         }
+        if (deleted > 0) return true
+
+        // A zero delete count can mean the row was already removed. Confirm
+        // absence before clearing the durable recovery journal.
+        val cursor = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            resolver.query(
+                uri,
+                arrayOf(MediaStore.MediaColumns._ID),
+                Bundle().apply {
+                    putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_INCLUDE)
+                },
+                null
+            )
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            resolver.query(
+                MediaStore.setIncludePending(uri),
+                arrayOf(MediaStore.MediaColumns._ID),
+                null,
+                null,
+                null
+            )
+        } else {
+            resolver.query(uri, arrayOf(MediaStore.MediaColumns._ID), null, null, null)
+        }
+        return cursor?.use { !it.moveToFirst() } ?: false
+    }
+
+    fun describeFailure(error: Throwable?): String {
+        var current = error
+        repeat(8) {
+            if (current == null) return@repeat
+            if (current is ErrnoException && current.errno == OsConstants.ENOSPC) {
+                return "Penyimpanan penuh. Kosongkan ruang lalu coba ambil foto lagi."
+            }
+            if (current is SQLiteFullException) {
+                return "Penyimpanan penuh. Kosongkan ruang lalu coba ambil foto lagi."
+            }
+            val message = current.message.orEmpty().lowercase()
+            if (message.contains("enospc") ||
+                message.contains("no space left") ||
+                message.contains("database or disk is full") ||
+                message.contains("disk full")
+            ) {
+                return "Penyimpanan penuh. Kosongkan ruang lalu coba ambil foto lagi."
+            }
+            current = current.cause
+        }
+        return error?.message?.takeIf { it.isNotBlank() }
+            ?: "Gagal menyimpan foto. Periksa ruang penyimpanan dan coba lagi."
     }
 }
