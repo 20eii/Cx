@@ -971,7 +971,7 @@ internal class CameraXSession(
         if (stopped || !hostStarted || activeRecording != null || photoCaptureInProgress) return
 
         updateTargetRotations()
-        val displayName = "CX_${System.currentTimeMillis()}.mp4"
+        val displayName = "CX_${System.currentTimeMillis()}_${java.util.UUID.randomUUID().toString().replace("-", "")}.mp4"
         val legacyMoviesDirectory = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             java.io.File(
                 Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES),
@@ -1040,10 +1040,19 @@ internal class CameraXSession(
                             activeRecordingGeneration = null
                             val failure = pendingVideoFailure
                             pendingVideoFailure = null
+                            val outputUri = event.outputResults.outputUri
+                            // Invalid muxer/recorder outputs must be cleaned even
+                            // when an earlier stop/pause/resume failure is pending.
+                            if (event.error == VideoRecordEvent.Finalize.ERROR_ENCODING_FAILED ||
+                                event.error == VideoRecordEvent.Finalize.ERROR_NO_VALID_DATA ||
+                                event.error == VideoRecordEvent.Finalize.ERROR_RECORDER_ERROR ||
+                                event.error == VideoRecordEvent.Finalize.ERROR_UNKNOWN
+                            ) {
+                                MediaStoreRecovery.cleanupInvalidVideoOutput(appContext, outputUri)
+                            }
                             when {
                                 failure != null -> onStateChanged(State.VideoFailed(failure))
                                 event.hasError() -> {
-                                    val outputUri = event.outputResults.outputUri
                                     when (event.error) {
                                         VideoRecordEvent.Finalize.ERROR_FILE_SIZE_LIMIT_REACHED,
                                         VideoRecordEvent.Finalize.ERROR_DURATION_LIMIT_REACHED,
@@ -1066,10 +1075,6 @@ internal class CameraXSession(
                                         VideoRecordEvent.Finalize.ERROR_NO_VALID_DATA,
                                         VideoRecordEvent.Finalize.ERROR_RECORDER_ERROR,
                                         VideoRecordEvent.Finalize.ERROR_UNKNOWN -> {
-                                            MediaStoreRecovery.cleanupInvalidVideoOutput(
-                                                appContext,
-                                                outputUri
-                                            )
                                             val message = when (event.error) {
                                                 VideoRecordEvent.Finalize.ERROR_ENCODING_FAILED ->
                                                     "Pengodean video gagal. Pembersihan file yang tidak valid sedang dicoba."
