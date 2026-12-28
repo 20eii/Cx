@@ -223,6 +223,8 @@ internal class CameraXSession(
                                 onStateChanged(State.VideoSaved(displayName))
                             }
                         }
+                        is VideoRecordEvent.Status -> Unit
+                        else -> Unit
                     }
                 }
         } catch (error: Exception) {
