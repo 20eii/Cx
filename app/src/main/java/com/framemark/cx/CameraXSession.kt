@@ -340,7 +340,9 @@ internal class CameraXSession(
         removeCameraStateObserver()
         boundCamera = camera
         val observer = Observer<CameraState> { cameraState ->
-            if (stopped) return@Observer
+            // A LiveData delivery already queued by the previous lens must not
+            // overwrite the active camera's connection status after a rebind.
+            if (stopped || boundCamera !== camera) return@Observer
 
             val error = cameraState.error
             val errorCode = error?.code
@@ -380,6 +382,7 @@ internal class CameraXSession(
         camera.cameraInfo.cameraState.observe(lifecycleOwner, observer)
 
         val torchObserver = Observer<Int> { torchState ->
+            if (stopped || boundCamera !== camera) return@Observer
             onFlashStatusChanged(
                 CameraFlashStatus(
                     hasFlashUnit = hasFlashUnit,
@@ -392,6 +395,7 @@ internal class CameraXSession(
         camera.cameraInfo.torchState.observe(lifecycleOwner, torchObserver)
 
         val zoomObserver = Observer<ZoomState> { zoomState ->
+            if (stopped || boundCamera !== camera) return@Observer
             onZoomStatusChanged(
                 CameraZoomStatus(
                     minZoomRatio = zoomState.minZoomRatio,
