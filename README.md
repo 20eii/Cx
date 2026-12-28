@@ -13,7 +13,7 @@ Clean Android CameraX foundation using Kotlin and Jetpack Compose.
 - A dedicated `CameraXSession` owns Preview, ImageCapture, and VideoCapture use cases.
 - Still photos are saved as JPEG files in the device Pictures/Cx collection through an app-owned MediaStore output transaction.
 - Photo capture creates a uniquely owned MediaStore row and gives CameraX its output stream. On Android 10 and newer the row remains `IS_PENDING=1` until CameraX reports success; only then is it published. Failed capture, failed stream close, or failed publication triggers best-effort deletion of that exact row, without filename/time-based matching.
-- On Android 9 and older, MediaStore has no scoped-storage `IS_PENDING` transaction; failed captures are still deleted by their exact URI, but a process death during the write can leave a partial visible row. On Android 10+ a process death can leave a pending row, which startup recovery removes after 24 hours.
+- Photo output writes a durable SharedPreferences journal containing the exact MediaStore URI and transaction phase before CameraX receives the stream. On startup, an interrupted `writing` transaction is deleted by exact URI; a `ready` transaction is preserved and, on Android 10+, its pending row is published. This also provides immediate recovery for an interrupted Android 9 write, where `IS_PENDING` is unavailable. The journal is a single active-photo slot, matching the session's one-photo-at-a-time guard.
 - CameraX's `OutputStream` option returns no saved URI in `OutputFileResults`; the app retains the URI it inserted and owns the stream lifecycle.
 - Video is saved as MP4 in Movies/Cx through MediaStore.
 - Video controls support start, pause, resume, and stop.
