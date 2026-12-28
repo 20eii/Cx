@@ -17,7 +17,9 @@ Clean Android CameraX foundation using Kotlin and Jetpack Compose.
 - PreviewView uses FILL_CENTER and COMPATIBLE mode; no manual preview rotation.
 - Preview, ImageCapture, and VideoCapture are bound in one UseCaseGroup using PreviewView.viewPort, so CameraX applies a shared sensor crop for the initial laid-out preview viewport.
 - Initial binding waits until PreviewView has a valid non-zero viewport; pending layout callbacks are removed on successful bind, startup failure, or teardown.
-- Display target rotations continue to update independently. A viewport/crop refresh after a live portrait/landscape size change is still a separate follow-up; it must not tear down an active recording.
+- Layout-size and display-rotation changes are detected against the last bound viewport. CameraX use cases are rebound with a fresh ViewPort only when safe; refresh is deferred until an active photo/video operation completes, and until the host is STARTED.
+- Display target rotations continue to update immediately, including during recording. If the viewport changes mid-recording, the active clip is not interrupted; the shared crop is refreshed after Finalize.
+- VideoCapture uses MIRROR_MODE_ON_FRONT_ONLY so front-camera video follows the default mirrored PreviewView while rear-camera video remains unmirrored. Photo mirroring remains a separate behavior to verify.
 
 ## Build
 Open this repository in Android Studio with JDK 17 and allow Gradle sync.
@@ -25,7 +27,7 @@ Open this repository in Android Studio with JDK 17 and allow Gradle sync.
 ## Next milestones
 1. Add runtime microphone permission and optional audio recording.
 2. Add flash/torch controls and structured capability checks.
-3. Handle safe viewport refresh after live aspect-ratio changes without interrupting active recording.
+3. Verify front-camera photo mirror behavior and decide whether it should match the mirrored preview.
 4. Validate behavior on physical devices, including Samsung Galaxy A51, across portrait, reverse portrait, and both landscape orientations.
 
 No build, tests, lint, or CI are run automatically as part of this work.
