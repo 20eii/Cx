@@ -15,9 +15,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 
 /**
  * Minimal lifecycle-bound CameraX preview.
- *
- * PreviewView owns the preview crop/scale transform and CameraX owns sensor/display
- * rotation. Do not add manual rotation to the PreviewView or its surface.
+ * PreviewView owns preview crop/scale; CameraX owns sensor/display rotation.
+ * Never add a second manual rotation to the preview surface.
  */
 @Composable
 fun CameraPreview(modifier: Modifier = Modifier) {
@@ -31,43 +30,42 @@ fun CameraPreview(modifier: Modifier = Modifier) {
     }
 
     DisposableEffect(lifecycleOwner, previewView) {
-        val providerFuture = ProcessCameraProvider.getInstance(context)
-        var cameraProvider: ProcessCameraProvider? = null
-        var boundPreview: Preview? = null
+        val future = ProcessCameraProvider.getInstance(context)
+        var provider: ProcessCameraProvider? = null
+        var preview: Preview? = null
+        var disposed = false
 
-        val listener = Runnable {
-            val provider = providerFuture.get()
-            cameraProvider = provider
-            val preview = Preview.Builder().build().also {
+        future.addListener({
+            // The provider future may complete after this composable is disposed.
+            if (disposed) return@addListener
+
+            val cameraProvider = future.get()
+            val cameraPreview = Preview.Builder().build().also {
                 it.surfaceProvider = previewView.surfaceProvider
             }
-            boundPreview = preview
 
             try {
-                provider.bindToLifecycle(
+                cameraProvider.bindToLifecycle(
                     lifecycleOwner,
                     CameraSelector.DEFAULT_BACK_CAMERA,
-                    preview
+                    cameraPreview
                 )
-            } catch (error: Exception) {
-                boundPreview = null
-                preview.setSurfaceProvider(null)
+                provider = cameraProvider
+                preview = cameraPreview
+            } catch (_: Exception) {
+                cameraPreview.setSurfaceProvider(null)
             }
-        }
-
-        providerFuture.addListener(listener, ContextCompat.getMainExecutor(context))
+        }, ContextCompat.getMainExecutor(context))
 
         onDispose {
-            val provider = cameraProvider
-            val preview = boundPreview
-            if (provider != null && preview != null) {
-                provider.unbind(preview)
+            disposed = true
+            val ownedProvider = provider
+            val ownedPreview = preview
+            if (ownedProvider != null && ownedPreview != null) {
+                ownedProvider.unbind(ownedPreview)
             }
         }
     }
 
-    AndroidView(
-        factory = { previewView },
-        modifier = modifier
-    )
+    AndroidView(factory = { previewView }, modifier = modifier)
 }
