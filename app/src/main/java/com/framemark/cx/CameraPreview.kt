@@ -93,7 +93,7 @@ fun CameraPreview(modifier: Modifier = Modifier) {
                 CameraConnectionStatus.Connecting -> "Menghubungkan kamera…"
                 CameraConnectionStatus.Ready -> "Kamera siap"
                 CameraConnectionStatus.WaitingForOtherApp -> "Kamera sedang digunakan aplikasi lain. Menunggu tersedia…"
-                is CameraConnectionStatus.Unavailable -> "Kamera tidak tersedia (kode ${cameraStatus.errorCode}). Periksa akses kamera atau tutup aplikasi lain."
+                is CameraConnectionStatus.Unavailable -> "Kamera tidak tersedia. Periksa akses kamera atau tutup aplikasi lain."
             },
             color = if (cameraStatus is CameraConnectionStatus.Ready) Color.Green else Color.White,
             modifier = Modifier.align(Alignment.TopStart).padding(12.dp)
