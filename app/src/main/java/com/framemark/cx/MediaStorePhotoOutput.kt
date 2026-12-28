@@ -377,7 +377,7 @@ internal object MediaStorePhotoOutput {
             selectionArgs = arrayOf(displayName, File(directory, displayName).absolutePath)
         }
 
-        val cursor = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        val cursor = (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val queryArgs = Bundle().apply {
                 putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_INCLUDE)
                 putString(android.content.ContentResolver.QUERY_ARG_SQL_SELECTION, selection)
@@ -403,7 +403,7 @@ internal object MediaStorePhotoOutput {
                 selectionArgs,
                 null
             )
-        } ?: return false
+        }) ?: return false
 
         val rows = cursor.use { result ->
             val idColumn = result.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
