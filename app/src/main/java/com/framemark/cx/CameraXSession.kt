@@ -780,11 +780,17 @@ internal class CameraXSession(
         }
     }
 
-    /** Focus at PreviewView coordinates; CameraX handles the preview crop/rotation transform. */
+    /**
+     * Focus at PreviewView coordinates. Its MeteringPointFactory accounts for
+     * the visible preview crop and transform; wait until the stream is active
+     * so a tap cannot create an invalid point during startup or a rebind.
+     */
     fun focusAt(x: Float, y: Float) {
         if (stopped || !hostStarted || sessionNotReady()) return
+        if (previewView.width <= 0 || previewView.height <= 0) return
+        if (previewView.previewStreamState.value != PreviewView.StreamState.STREAMING) return
         val camera = boundCamera ?: return
-        if (x < 0f || y < 0f || x > previewView.width || y > previewView.height) return
+        if (x < 0f || y < 0f || x >= previewView.width || y >= previewView.height) return
         val requestGeneration = generation
         val requestId = ++focusRequestId
         try {
