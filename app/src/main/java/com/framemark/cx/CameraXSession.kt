@@ -885,11 +885,30 @@ internal class CameraXSession(
                             pendingVideoFailure = null
                             when {
                                 failure != null -> onStateChanged(State.VideoFailed(failure))
-                                event.hasError() -> onStateChanged(
-                                    State.VideoFailed(
-                                        "Video gagal diselesaikan (kode ${event.error})."
-                                    )
-                                )
+                                event.hasError() -> {
+                                    val message = when (event.error) {
+                                        VideoRecordEvent.Finalize.ERROR_INSUFFICIENT_STORAGE ->
+                                            "Ruang penyimpanan tidak cukup. File video mungkin terbentuk, " +
+                                                "tetapi belum tentu utuh atau dapat diputar. Periksa Galeri."
+                                        VideoRecordEvent.Finalize.ERROR_FILE_SIZE_LIMIT_REACHED ->
+                                            "Batas ukuran file tercapai. Bagian video yang sudah direkam mungkin tersimpan."
+                                        VideoRecordEvent.Finalize.ERROR_DURATION_LIMIT_REACHED ->
+                                            "Batas durasi rekaman tercapai. Bagian video yang sudah direkam mungkin tersimpan."
+                                        VideoRecordEvent.Finalize.ERROR_SOURCE_INACTIVE ->
+                                            "Kamera berhenti mengirim gambar. Video mungkin hanya tersimpan sebagian."
+                                        VideoRecordEvent.Finalize.ERROR_NO_VALID_DATA ->
+                                            "Tidak ada data video valid yang dapat disimpan."
+                                        VideoRecordEvent.Finalize.ERROR_ENCODING_FAILED ->
+                                            "Pengodean video gagal. File yang terbentuk mungkin tidak dapat diputar."
+                                        VideoRecordEvent.Finalize.ERROR_INVALID_OUTPUT_OPTIONS ->
+                                            "Pengaturan lokasi penyimpanan video tidak valid."
+                                        VideoRecordEvent.Finalize.ERROR_RECORDER_ERROR ->
+                                            "Perekam mengalami kesalahan dan tidak dapat melanjutkan."
+                                        else ->
+                                            "Video gagal diselesaikan (kode ${event.error})."
+                                    }
+                                    onStateChanged(State.VideoFailed(message))
+                                }
                                 else -> onStateChanged(State.VideoSaved(displayName))
                             }
                             applyPendingViewportRefreshIfSafe()
