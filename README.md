@@ -32,7 +32,7 @@ Clean Android CameraX foundation using Kotlin and Jetpack Compose.
 - PreviewView uses FILL_CENTER and COMPATIBLE mode; no manual preview rotation.
 - Preview, ImageCapture, and VideoCapture are bound in one UseCaseGroup using PreviewView.viewPort, so CameraX applies a shared sensor crop for the initial laid-out preview viewport.
 - Initial binding waits until PreviewView has a valid non-zero viewport; pending layout callbacks are removed on successful bind, startup failure, or teardown.
-- Camera retry and lens switching are blocked while a still photo is in flight; stopping a session clears the photo in-flight guard so ignored callbacks from an older generation cannot leave stale state.
+- Camera retry and lens switching are blocked while a still photo is in flight; session teardown waits for the photo callback and MediaStore transaction to close/publish/delete its exact row before unbinding use cases. Late callbacks still complete transaction cleanup after the session generation is invalidated.
 - Layout-size and display-rotation changes are detected against the last bound viewport. CameraX use cases are rebound with a fresh ViewPort only when safe; refresh is deferred until an active photo/video operation completes, and until the host is STARTED.
 - Display target rotations continue to update immediately, including during recording. If the viewport changes mid-recording, the active clip is not interrupted; the shared crop is refreshed after Finalize.
 - VideoCapture uses MIRROR_MODE_ON_FRONT_ONLY so front-camera video follows the default mirrored PreviewView while rear-camera video remains unmirrored.
