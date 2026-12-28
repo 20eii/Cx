@@ -3,13 +3,14 @@
 Clean Android CameraX foundation using Kotlin and Jetpack Compose.
 
 ## Current foundation
-- Runtime camera permission flow.
+- Runtime permission flow for camera access and legacy external storage on Android 9 and older.
 - A dedicated `CameraXSession` owns Preview and ImageCapture use cases.
-- Explicit session states: idle, starting, running, capturing, photo saved, and failed.
+- Explicit session states: idle, starting, running, capturing, photo saved, photo failed, and camera failed.
 - Generation token prevents late provider/capture callbacks from updating a stopped session.
 - Teardown unbinds only the use cases owned by this session.
 - Still photos are saved as JPEG files in the device Pictures/Cx collection through MediaStore.
 - ImageCapture target rotation is refreshed from the current PreviewView display rotation before capture.
+- Capture failures leave the shutter available for retry.
 - PreviewView uses FILL_CENTER and COMPATIBLE mode.
 - CameraX and PreviewView own preview orientation and crop transforms; no manual preview rotation.
 
