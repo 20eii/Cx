@@ -322,10 +322,19 @@ internal class CameraXSession(
         requestGeneration: Int
     ) {
         if (stopped || requestGeneration != generation) return
-        // Use the same physical target rotation as the use cases. The default
-        // PreviewView.viewPort follows display rotation and can be stale when
-        // auto-rotate is disabled or the app handles orientation config changes.
-        val viewPort = previewView.getViewPort(currentTargetRotation()) ?: return
+        // The sensor may report a new quadrant while PreviewView is waiting
+        // for its first non-zero layout. Apply one consistent rotation to every
+        // use case before deriving the ViewPort; otherwise the group can bind a
+        // landscape ViewPort around a Preview still configured for portrait.
+        val targetRotation = currentTargetRotation()
+        preview.targetRotation = targetRotation
+        imageCapture.targetRotation = targetRotation
+        videoCapture.targetRotation = targetRotation
+
+        // Use the same physical target rotation as the use cases. PreviewView's
+        // default ViewPort follows display rotation and can be stale when
+        // auto-rotate is disabled or the app handles orientation itself.
+        val viewPort = previewView.getViewPort(targetRotation) ?: return
 
         pendingViewportListener?.let(previewView::removeOnLayoutChangeListener)
         pendingViewportListener = null
@@ -362,6 +371,7 @@ internal class CameraXSession(
             ownedVideoCapture = videoCapture
             publishExposureStatus(camera)
             lastBoundViewportSignature = currentViewportSignature()
+            pendingViewportRefresh = false
             updateTargetRotations()
             onStateChanged(State.Running)
         } catch (error: Exception) {
@@ -666,7 +676,7 @@ internal class CameraXSession(
     }
 
     private fun applyPendingViewportRefreshIfSafe() {
-        if (!pendingViewportRefresh || stopped) return
+        if (!pendingViewportRefresh || stopped || ownedPreview == null) return
         if (activeRecording != null || photoCaptureInProgress) return
         if (!lifecycleOwner.lifecycle.currentState.isAtLeast(
                 androidx.lifecycle.Lifecycle.State.STARTED
