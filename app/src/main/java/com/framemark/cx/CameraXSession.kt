@@ -79,6 +79,7 @@ internal class CameraXSession(
     private var ownedVideoCapture: VideoCapture<Recorder>? = null
     private var activeRecording: Recording? = null
     private var pendingVideoFailure: String? = null
+    private var displayListenerRegistered = false
 
     fun start() {
         if (!stopped) return
@@ -87,10 +88,7 @@ internal class CameraXSession(
         onStateChanged(State.Starting)
 
         try {
-            displayManager.registerDisplayListener(
-                displayListener,
-                Handler(Looper.getMainLooper())
-            )
+            registerDisplayListener()
             val providerFuture = ProcessCameraProvider.getInstance(appContext)
             providerFuture.addListener({
                 if (stopped || requestGeneration != generation) return@addListener
@@ -151,6 +149,33 @@ internal class CameraXSession(
                 State.Failed(error.message ?: "Tidak dapat memulai kamera.")
             )
         }
+    }
+
+    private fun registerDisplayListener() {
+        if (displayListenerRegistered) return
+        displayManager.registerDisplayListener(
+            displayListener,
+            Handler(Looper.getMainLooper())
+        )
+        displayListenerRegistered = true
+    }
+
+    private fun unregisterDisplayListener() {
+        if (!displayListenerRegistered) return
+        unregisterDisplayListener()
+        displayListenerRegistered = false
+    }
+
+    /** Keep the session alive while CameraX follows the owner lifecycle. */
+    fun onHostStarted() {
+        if (stopped) return
+        registerDisplayListener()
+        updateTargetRotations()
+    }
+
+    /** CameraX itself suspends lifecycle-bound use cases while the owner is stopped. */
+    fun onHostStopped() {
+        unregisterDisplayListener()
     }
 
     private fun currentDisplayRotation(): Int =
