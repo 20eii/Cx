@@ -173,9 +173,15 @@ internal class CameraXSession(
         updateTargetRotations()
     }
 
-    /** CameraX itself suspends lifecycle-bound use cases while the owner is stopped. */
+    /**
+     * End an active clip before the host leaves the foreground. CameraX remains
+     * lifecycle-bound and will resume its use cases when the owner starts again.
+     */
     fun onHostStopped() {
         unregisterDisplayListener()
+        if (activeRecording != null) {
+            stopRecording()
+        }
     }
 
     private fun currentDisplayRotation(): Int =
@@ -367,7 +373,7 @@ internal class CameraXSession(
         if (stopped) return
         stopped = true
         generation++
-        displayManager.unregisterDisplayListener(displayListener)
+        unregisterDisplayListener()
 
         val recording = activeRecording
         activeRecording = null
