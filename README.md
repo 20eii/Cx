@@ -24,7 +24,7 @@ Clean Android CameraX foundation using Kotlin and Jetpack Compose.
 - Front-camera photos set ImageCapture.Metadata.reversedHorizontal in JPEG EXIF so compatible image viewers display them mirrored like PreviewView; rear-camera photos keep this flag disabled. This is EXIF orientation metadata, not a pixel-level rewrite, so viewers that ignore EXIF may display the unmirrored sensor image.
 - Flash and torch controls are capability-gated per bound lens using CameraInfo.hasFlashUnit(); still-photo flash cycles Off/Auto/On, while continuous torch uses CameraControl.enableTorch() and CameraInfo.torchState for UI state. Torch remains available during video capture when the active camera reports a flash unit.
 - Zoom uses CameraInfo.zoomState as the source of truth and CameraControl.setLinearZoom() for a normalized slider; the displayed ratio and supported range update when the active lens changes.
-- Tap-to-focus uses PreviewView.meteringPointFactory with FocusMeteringAction AF/AE regions and a short auto-cancel window. CameraX applies the preview's crop/rotation transform; focus results are ignored after the camera session generation changes.
+- Tap-to-focus uses PreviewView.meteringPointFactory with FocusMeteringAction AF/AE regions, checks CameraInfo.isFocusMeteringSupported() before dispatch, and applies a short auto-cancel window. CameraX applies the preview's crop/rotation transform; focus results are ignored after the camera session generation changes.
 
 ## Build
 Open this repository in Android Studio with JDK 17 and allow Gradle sync.
