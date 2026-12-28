@@ -12,6 +12,7 @@ Clean Android CameraX foundation using Kotlin and Jetpack Compose.
 - A force-stop, process kill, or device shutdown during recording may prevent CameraX from delivering `VideoRecordEvent.Finalize`; only a successful Finalize is treated as a saved clip. Startup recovery removes abandoned pending rows after 24 hours but cannot reconstruct or guarantee playback of an interrupted MP4.
 - A dedicated `CameraXSession` owns Preview, ImageCapture, and VideoCapture use cases.
 - Still photos are saved as JPEG files in the device Pictures/Cx collection through MediaStore.
+- Photo capture currently uses CameraX's collection-based MediaStore output. Its error callback does not expose the created row URI, so the app does not attempt a filename/time-based deletion that could remove an unrelated valid photo. A partial row that CameraX has already published after a write failure may require a future app-owned output transaction; this remains an explicit storage-failure audit item.
 - Video is saved as MP4 in Movies/Cx through MediaStore.
 - Video controls support start, pause, resume, and stop.
 - The UI waits for CameraX's Finalize event before reporting a video as saved.
