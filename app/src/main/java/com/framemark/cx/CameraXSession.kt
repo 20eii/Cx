@@ -769,7 +769,7 @@ internal class CameraXSession(
 
     fun takePhoto() {
         val imageCapture = ownedImageCapture ?: return
-        if (stopped || !hostStarted || activeRecording != null) return
+        if (stopped || !hostStarted || activeRecording != null || photoCaptureInProgress) return
 
         updateTargetRotations()
         val resolver = appContext.contentResolver
@@ -835,7 +835,7 @@ internal class CameraXSession(
 
     fun startRecording() {
         val videoCapture = ownedVideoCapture ?: return
-        if (stopped || !hostStarted || activeRecording != null) return
+        if (stopped || !hostStarted || activeRecording != null || photoCaptureInProgress) return
 
         updateTargetRotations()
         val displayName = "CX_${System.currentTimeMillis()}.mp4"
