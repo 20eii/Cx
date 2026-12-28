@@ -144,6 +144,8 @@ internal class CameraXSession(
     private var pendingViewportRefresh = false
     private var photoCaptureInProgress = false
     private var exposureRequestId = 0
+    private var focusRequestId = 0
+    private var torchRequestId = 0
     private val viewportLayoutListener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
         checkViewportChanged()
     }
@@ -399,6 +401,9 @@ internal class CameraXSession(
         onZoomStatusChanged(CameraZoomStatus())
         onExposureStatusChanged(CameraExposureStatus())
         onFocusStatusChanged(null)
+        exposureRequestId++
+        focusRequestId++
+        torchRequestId++
     }
 
     /**
@@ -711,6 +716,7 @@ internal class CameraXSession(
         val camera = boundCamera ?: return
         if (x < 0f || y < 0f || x > previewView.width || y > previewView.height) return
         val requestGeneration = generation
+        val requestId = ++focusRequestId
         try {
             val point = previewView.meteringPointFactory.createPoint(x, y)
             val action = FocusMeteringAction.Builder(
@@ -721,16 +727,14 @@ internal class CameraXSession(
                 .setAutoCancelDuration(3, TimeUnit.SECONDS)
                 .build()
             if (!camera.cameraInfo.isFocusMeteringSupported(action)) {
-                onFocusStatusChanged(false)
+                if (!stopped && requestGeneration == generation && boundCamera === camera && requestId == focusRequestId) onFocusStatusChanged(false)
                 return
             }
             onFocusStatusChanged(null)
             val focusFuture = camera.cameraControl.startFocusAndMetering(action)
             focusFuture.addListener(
                 {
-                    if (stopped || requestGeneration != generation || boundCamera !== camera) {
-                        return@addListener
-                    }
+                    if (stopped || requestGeneration != generation || boundCamera !== camera || requestId != focusRequestId) return@addListener
                     try {
                         onFocusStatusChanged(focusFuture.get().isFocusSuccessful)
                     } catch (_: Exception) {
@@ -740,7 +744,7 @@ internal class CameraXSession(
                 mainExecutor
             )
         } catch (_: Exception) {
-            if (!stopped && requestGeneration == generation && boundCamera === camera) {
+            if (!stopped && requestGeneration == generation && boundCamera === camera && requestId == focusRequestId) {
                 onFocusStatusChanged(false)
             }
         }
