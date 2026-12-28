@@ -27,6 +27,8 @@ internal object MediaStorePhotoOutput {
     private const val JOURNAL_PREFS = "photo_output_journal"
     private const val KEY_URI = "uri"
     private const val KEY_PHASE = "phase"
+    private const val KEY_DISPLAY_NAME = "display_name"
+    private const val PHASE_PREPARING = "preparing"
     private const val PHASE_WRITING = "writing"
     private const val PHASE_READY = "ready"
 
@@ -49,6 +51,13 @@ internal object MediaStorePhotoOutput {
             var uri: Uri? = null
             var openedStream: OutputStream? = null
             try {
+                // Persist a unique intent before MediaStore insertion. If the
+                // process dies after insert but before the URI commit, startup
+                // can locate this exact row by display name and owned folder.
+                if (!writePreparingJournal(appContext, displayName)) {
+                    throw IOException("Tidak dapat mencatat transaksi penyimpanan foto.")
+                }
+
                 val values = ContentValues().apply {
                     put(MediaStore.Images.Media.DISPLAY_NAME, displayName)
                     put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
@@ -79,6 +88,8 @@ internal object MediaStorePhotoOutput {
 
                 // Persist the exact URI before CameraX receives the stream.
                 if (!writeJournal(appContext, uri, PHASE_WRITING)) {
+                    // Keep the PREPARING intent if the URI journal commit did
+                    // not succeed; recovery can still find the row by name.
                     if (deleteOwnedRow(resolver, uri)) {
                         clearJournal(appContext, uri)
                     }
@@ -97,14 +108,16 @@ internal object MediaStorePhotoOutput {
                 } catch (_: Exception) {
                     // Continue with exact-row cleanup even if stream close fails.
                 }
-                uri?.let {
-                    try {
-                        if (deleteOwnedRow(resolver, it)) {
-                            clearJournal(appContext, it)
-                        }
-                    } catch (_: Exception) {
-                        // Keep the journal if exact-row cleanup failed.
+                val insertedUri = uri
+                try {
+                    val cleaned = if (insertedUri != null) {
+                        deleteOwnedRow(resolver, insertedUri)
+                    } else {
+                        deletePreparingRowsByName(resolver, displayName)
                     }
+                    if (cleaned) clearJournal(appContext, insertedUri)
+                } catch (_: Exception) {
+                    // Keep the intent/URI journal if exact-row cleanup failed.
                 }
                 callbackExecutor.execute { callback(null, error) }
             }
@@ -166,30 +179,34 @@ internal object MediaStorePhotoOutput {
         val appContext = context.applicationContext
         val preferences = appContext.getSharedPreferences(JOURNAL_PREFS, Context.MODE_PRIVATE)
         val uriString = preferences.getString(KEY_URI, null)
-        if (uriString == null) {
+        val displayName = preferences.getString(KEY_DISPLAY_NAME, null)
+        if (uriString == null && displayName == null) {
             onComplete(true)
             return
         }
-        val phase = preferences.getString(KEY_PHASE, PHASE_WRITING) ?: PHASE_WRITING
+        val phase = preferences.getString(KEY_PHASE, PHASE_PREPARING) ?: PHASE_PREPARING
         val uri = try {
-            Uri.parse(uriString)
+            uriString?.let(Uri::parse)
         } catch (_: Exception) {
-            clearJournal(appContext, null)
-            onComplete(true)
+            onComplete(false)
             return
         }
 
         ioExecutor.execute {
             val resolver = appContext.contentResolver
             val recovered = try {
-                if (phase == PHASE_READY) {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        publishPendingRow(resolver, uri)
-                    } else {
-                        true
+                when {
+                    phase == PHASE_PREPARING && displayName != null ->
+                        deletePreparingRowsByName(resolver, displayName)
+                    uri == null -> false
+                    phase == PHASE_READY -> {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            publishPendingRow(resolver, uri)
+                        } else {
+                            true
+                        }
                     }
-                } else {
-                    deleteOwnedRow(resolver, uri)
+                    else -> deleteOwnedRow(resolver, uri)
                 }
             } catch (_: Exception) {
                 false
@@ -255,10 +272,19 @@ internal object MediaStorePhotoOutput {
         }
     }
 
+    private fun writePreparingJournal(context: Context, displayName: String): Boolean =
+        context.getSharedPreferences(JOURNAL_PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .remove(KEY_URI)
+            .putString(KEY_DISPLAY_NAME, displayName)
+            .putString(KEY_PHASE, PHASE_PREPARING)
+            .commit()
+
     private fun writeJournal(context: Context, uri: Uri, phase: String): Boolean =
         context.getSharedPreferences(JOURNAL_PREFS, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_URI, uri.toString())
+            .remove(KEY_DISPLAY_NAME)
             .putString(KEY_PHASE, phase)
             .commit()
 
@@ -267,7 +293,72 @@ internal object MediaStorePhotoOutput {
         if (expectedUri != null &&
             preferences.getString(KEY_URI, null) != expectedUri.toString()
         ) return
-        preferences.edit().remove(KEY_URI).remove(KEY_PHASE).commit()
+        preferences.edit().remove(KEY_URI).remove(KEY_DISPLAY_NAME).remove(KEY_PHASE).commit()
+    }
+
+    /**
+     * Removes rows matching a pre-insert intent. The display name is generated
+     * uniquely per capture and is additionally scoped to Pictures/Cx.
+     */
+    private fun deletePreparingRowsByName(
+        resolver: android.content.ContentResolver,
+        displayName: String
+    ): Boolean {
+        val selection: String
+        val selectionArgs: Array<String>
+        val collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            selection = "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND " +
+                "${MediaStore.MediaColumns.RELATIVE_PATH} = ?"
+            selectionArgs = arrayOf(displayName, "${Environment.DIRECTORY_PICTURES}/Cx/")
+        } else {
+            val directory = File(
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
+                "Cx"
+            )
+            selection = "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND " +
+                "${MediaStore.Images.Media.DATA} = ?"
+            selectionArgs = arrayOf(displayName, File(directory, displayName).absolutePath)
+        }
+
+        val cursor = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val queryArgs = Bundle().apply {
+                putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_INCLUDE)
+                putString(android.content.ContentResolver.QUERY_ARG_SQL_SELECTION, selection)
+                putStringArray(
+                    android.content.ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS,
+                    selectionArgs
+                )
+            }
+            resolver.query(collection, arrayOf(MediaStore.MediaColumns._ID), queryArgs, null)
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            resolver.query(
+                MediaStore.setIncludePending(collection),
+                arrayOf(MediaStore.MediaColumns._ID),
+                selection,
+                selectionArgs,
+                null
+            )
+        } else {
+            resolver.query(
+                collection,
+                arrayOf(MediaStore.MediaColumns._ID),
+                selection,
+                selectionArgs,
+                null
+            )
+        } ?: return false
+
+        val rows = cursor.use { result ->
+            val idColumn = result.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
+            buildList {
+                while (result.moveToNext()) {
+                    add(Uri.withAppendedPath(collection, result.getLong(idColumn).toString()))
+                }
+            }
+        }
+
+        return rows.all { deleteOwnedRow(resolver, it) }
     }
 
     private fun deleteOwnedRow(
