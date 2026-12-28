@@ -2,6 +2,7 @@ package com.framemark.cx
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -46,21 +47,28 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun CameraPermissionGate() {
     val context = LocalContext.current
-    var granted by remember {
-        mutableStateOf(
-            ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.CAMERA
-            ) == PackageManager.PERMISSION_GRANTED
-        )
+    val requiredPermissions = remember {
+        buildList {
+            add(Manifest.permission.CAMERA)
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            }
+        }.toTypedArray()
+    }
+    fun hasAllPermissions(): Boolean = requiredPermissions.all { permission ->
+        ContextCompat.checkSelfPermission(context, permission) ==
+            PackageManager.PERMISSION_GRANTED
     }
 
+    var granted by remember { mutableStateOf(hasAllPermissions()) }
     val permissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted = it }
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        granted = results.values.all { it } && hasAllPermissions()
+    }
 
     LaunchedEffect(Unit) {
-        if (!granted) permissionLauncher.launch(Manifest.permission.CAMERA)
+        if (!granted) permissionLauncher.launch(requiredPermissions)
     }
 
     if (granted) {
@@ -77,8 +85,8 @@ private fun CameraPermissionGate() {
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.padding(24.dp)
             ) {
-                Text("Izin kamera diperlukan", color = Color.White)
-                Button(onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) }) {
+                Text("Izin kamera dan penyimpanan diperlukan", color = Color.White)
+                Button(onClick = { permissionLauncher.launch(requiredPermissions) }) {
                     Text("Berikan izin")
                 }
             }
@@ -88,7 +96,5 @@ private fun CameraPermissionGate() {
 
 @Composable
 private fun CameraScreen() {
-    CameraPreview(
-        modifier = Modifier.fillMaxSize()
-    )
+    CameraPreview(modifier = Modifier.fillMaxSize())
 }
