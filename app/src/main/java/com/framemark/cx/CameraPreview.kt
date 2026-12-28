@@ -77,6 +77,11 @@ fun CameraPreview(modifier: Modifier = Modifier) {
                 color = Color.White,
                 modifier = Modifier.align(Alignment.TopCenter).padding(16.dp)
             )
+            is CameraXSession.State.PhotoFailed -> Text(
+                text = state.message,
+                color = Color.White,
+                modifier = Modifier.align(Alignment.TopCenter).padding(16.dp)
+            )
             is CameraXSession.State.Failed -> Text(
                 text = state.message,
                 color = Color.White,
@@ -85,7 +90,8 @@ fun CameraPreview(modifier: Modifier = Modifier) {
         }
 
         if (sessionState is CameraXSession.State.Running ||
-            sessionState is CameraXSession.State.PhotoSaved
+            sessionState is CameraXSession.State.PhotoSaved ||
+            sessionState is CameraXSession.State.PhotoFailed
         ) {
             Button(
                 onClick = session::takePhoto,
