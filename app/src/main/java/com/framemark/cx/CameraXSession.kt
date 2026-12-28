@@ -772,64 +772,111 @@ internal class CameraXSession(
         if (stopped || !hostStarted || activeRecording != null || photoCaptureInProgress) return
 
         updateTargetRotations()
-        val resolver = appContext.contentResolver
         val displayName = "CX_${System.currentTimeMillis()}.jpg"
-        val values = ContentValues().apply {
-            put(MediaStore.Images.Media.DISPLAY_NAME, displayName)
-            put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                put(
-                    MediaStore.Images.Media.RELATIVE_PATH,
-                    "${Environment.DIRECTORY_PICTURES}/Cx"
-                )
-            }
-        }
-
-        // Save front-camera photos with horizontal-reversal EXIF metadata so
-        // image viewers that honor EXIF display them like the mirrored preview.
-        // Rear-camera photos retain their natural, unmirrored orientation.
+        val requestGeneration = generation
         val photoMetadata = ImageCapture.Metadata().apply {
             setReversedHorizontal(lensFacing == CameraSelector.LENS_FACING_FRONT)
         }
-        val outputOptions = ImageCapture.OutputFileOptions.Builder(
-            resolver,
-            MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-            values
-        )
-            .setMetadata(photoMetadata)
-            .build()
 
-        val requestGeneration = generation
         photoCaptureInProgress = true
         onStateChanged(State.CapturingPhoto)
-        try {
-            imageCapture.takePicture(
-                outputOptions,
-                mainExecutor,
-                object : ImageCapture.OnImageSavedCallback {
-                    override fun onImageSaved(output: ImageCapture.OutputFileResults) {
-                        if (stopped || requestGeneration != generation) return
-                        photoCaptureInProgress = false
-                        onStateChanged(State.PhotoSaved(displayName))
-                        applyPendingViewportRefreshIfSafe()
-                    }
 
-                    override fun onError(exception: ImageCaptureException) {
-                        if (stopped || requestGeneration != generation) return
-                        photoCaptureInProgress = false
-                        onStateChanged(
-                            State.PhotoFailed(exception.message ?: "Gagal menyimpan foto.")
+        // Create our own pending MediaStore row. CameraX's built-in MediaStore
+        // saver publishes its row even after a failed final copy, so an owned
+        // OutputStream lets this session publish or delete the exact row safely.
+        MediaStorePhotoOutput.prepare(
+            context = appContext,
+            displayName = displayName,
+            callbackExecutor = mainExecutor
+        ) { transaction, prepareError ->
+            if (transaction == null) {
+                if (!stopped && requestGeneration == generation) {
+                    photoCaptureInProgress = false
+                    onStateChanged(
+                        State.PhotoFailed(
+                            prepareError?.message ?: "Tidak dapat menyiapkan penyimpanan foto."
                         )
-                        applyPendingViewportRefreshIfSafe()
-                    }
+                    )
+                    applyPendingViewportRefreshIfSafe()
                 }
+                return@prepare
+            }
+
+            if (stopped || requestGeneration != generation) {
+                MediaStorePhotoOutput.finish(
+                    appContext,
+                    transaction,
+                    publish = false,
+                    callbackExecutor = mainExecutor
+                ) { }
+                return@prepare
+            }
+
+            val outputOptions = ImageCapture.OutputFileOptions.Builder(
+                transaction.outputStream
             )
-        } catch (error: Exception) {
-            photoCaptureInProgress = false
-            onStateChanged(
-                State.PhotoFailed(error.message ?: "Tidak dapat mengambil foto.")
-            )
-            applyPendingViewportRefreshIfSafe()
+                .setMetadata(photoMetadata)
+                .build()
+
+            try {
+                imageCapture.takePicture(
+                    outputOptions,
+                    mainExecutor,
+                    object : ImageCapture.OnImageSavedCallback {
+                        override fun onImageSaved(output: ImageCapture.OutputFileResults) {
+                            MediaStorePhotoOutput.finish(
+                                appContext,
+                                transaction,
+                                publish = true,
+                                callbackExecutor = mainExecutor
+                            ) { saved ->
+                                if (stopped || requestGeneration != generation) return@finish
+                                photoCaptureInProgress = false
+                                if (saved) {
+                                    onStateChanged(State.PhotoSaved(displayName))
+                                } else {
+                                    onStateChanged(
+                                        State.PhotoFailed("Foto gagal dipublikasikan ke galeri.")
+                                    )
+                                }
+                                applyPendingViewportRefreshIfSafe()
+                            }
+                        }
+
+                        override fun onError(exception: ImageCaptureException) {
+                            MediaStorePhotoOutput.finish(
+                                appContext,
+                                transaction,
+                                publish = false,
+                                callbackExecutor = mainExecutor
+                            ) {
+                                if (stopped || requestGeneration != generation) return@finish
+                                photoCaptureInProgress = false
+                                onStateChanged(
+                                    State.PhotoFailed(
+                                        exception.message ?: "Gagal menyimpan foto."
+                                    )
+                                )
+                                applyPendingViewportRefreshIfSafe()
+                            }
+                        }
+                    }
+                )
+            } catch (error: Exception) {
+                MediaStorePhotoOutput.finish(
+                    appContext,
+                    transaction,
+                    publish = false,
+                    callbackExecutor = mainExecutor
+                ) {
+                    if (stopped || requestGeneration != generation) return@finish
+                    photoCaptureInProgress = false
+                    onStateChanged(
+                        State.PhotoFailed(error.message ?: "Tidak dapat mengambil foto.")
+                    )
+                    applyPendingViewportRefreshIfSafe()
+                }
+            }
         }
     }
 
