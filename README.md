@@ -27,7 +27,7 @@ Clean Android CameraX foundation using Kotlin and Jetpack Compose.
 - CameraX use cases remain lifecycle-bound across background/foreground transitions; host start refreshes display/viewport state, while host stop unregisters display listeners and requests finalization of an active video clip. If `Recording.stop()` throws, the app tries the documented idempotent `Recording.close()` fallback and retains the recording reference until `VideoRecordEvent.Finalize` confirms the outcome.
 - User camera actions (capture, record, focus, zoom, exposure, flash/torch, retry, and lens switching) are gated while the host is stopped; an in-flight recording can still be stopped/finalized during the stop transition.
 - Teardown stops the active recording and unbinds only use cases owned by this session.
-- Preview, still-photo, and video target rotations follow the active PreviewView display rotation; a display listener updates them when the screen rotates, including during an active recording.
+- Preview, still-photo, and video target rotations follow the active PreviewView display rotation; a display listener updates them when the screen rotates. For video, a rotation change during an active clip does not reorient that clip (CameraX applies the new target rotation to the next recording); viewport rebinding is deferred until the clip finalizes.
 - A small on-preview diagnostic label exposes the current Android display rotation (ROTATION_0/90/180/270) for physical-device orientation checks.
 - PreviewView uses FILL_CENTER and COMPATIBLE mode; no manual preview rotation.
 - Preview, ImageCapture, and VideoCapture are bound in one UseCaseGroup using PreviewView.viewPort, so CameraX applies a shared sensor crop for the initial laid-out preview viewport.
