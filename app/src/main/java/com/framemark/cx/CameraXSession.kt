@@ -934,16 +934,19 @@ internal class CameraXSession(
                 )
             }
         }
-        val outputOptions = MediaStoreOutputOptions.Builder(
-            appContext.contentResolver,
-            MediaStore.Video.Media.EXTERNAL_CONTENT_URI
-        ).setContentValues(values).build()
-
         val requestGeneration = generation
         activeRecordingGeneration = requestGeneration
         pendingVideoFailure = null
         onStateChanged(State.StartingVideo)
         try {
+            // Include output-option construction in the guarded startup path:
+            // invalid provider options must become a UI failure, not escape the
+            // recording action as an uncaught exception.
+            val outputOptions = MediaStoreOutputOptions.Builder(
+                appContext.contentResolver,
+                MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+            ).setContentValues(values).build()
+
             activeRecording = videoCapture.output
                 .prepareRecording(appContext, outputOptions)
                 .start(mainExecutor) { event ->
@@ -1000,13 +1003,13 @@ internal class CameraXSession(
                                             )
                                             val message = when (event.error) {
                                                 VideoRecordEvent.Finalize.ERROR_ENCODING_FAILED ->
-                                                    "Pengodean video gagal. File yang tidak valid dibersihkan."
+                                                    "Pengodean video gagal. Pembersihan file yang tidak valid sedang dicoba."
                                                 VideoRecordEvent.Finalize.ERROR_NO_VALID_DATA ->
                                                     "Tidak ada data video valid. File yang tidak valid dibersihkan."
                                                 VideoRecordEvent.Finalize.ERROR_RECORDER_ERROR ->
                                                     "Perekam mengalami kesalahan. File yang tidak valid dibersihkan."
                                                 else ->
-                                                    "Perekaman gagal (kode ${event.error}). File keluaran dibersihkan bila tersedia."
+                                                    "Perekaman gagal (kode ${event.error}). Pembersihan file keluaran dicoba bila tersedia."
                                             }
                                             onStateChanged(State.VideoFailed(message))
                                         }
