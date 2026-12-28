@@ -575,8 +575,9 @@ internal class CameraXSession(
     }
 
     /**
-     * Keep capture metadata aligned with the active display, including rotations
-     * that happen after recording has already started.
+     * Keep use-case target rotations aligned with the active display.
+     * For Recorder output, CameraX applies a changed target rotation only to
+     * recordings started after the change; an active clip keeps its start rotation.
      */
     private fun updateTargetRotations() {
         if (stopped) return
