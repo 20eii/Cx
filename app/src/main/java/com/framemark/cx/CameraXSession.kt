@@ -10,11 +10,13 @@ import android.provider.MediaStore
 import android.hardware.display.DisplayManager
 import android.view.Display
 import android.view.Surface
+import android.view.View
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.CameraState
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
+import androidx.camera.core.UseCaseGroup
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.video.FallbackStrategy
 import androidx.camera.video.MediaStoreOutputOptions
@@ -88,6 +90,8 @@ internal class CameraXSession(
     private var boundCamera: androidx.camera.core.Camera? = null
     private var cameraStateObserver: Observer<CameraState>? = null
     private var ownedPreview: Preview? = null
+    private var pendingPreview: Preview? = null
+    private var pendingViewportListener: View.OnLayoutChangeListener? = null
     private var ownedImageCapture: ImageCapture? = null
     private var ownedVideoCapture: VideoCapture<Recorder>? = null
     private var activeRecording: Recording? = null
@@ -136,35 +140,46 @@ internal class CameraXSession(
                         it.targetRotation = rotation
                     }
 
-                    try {
-                        val camera = cameraProvider.bindToLifecycle(
-                            lifecycleOwner,
-                            CameraSelector.Builder()
-                                .requireLensFacing(lensFacing)
-                                .build(),
-                            preview,
-                            imageCapture,
-                            videoCapture
-                        )
-                        provider = cameraProvider
-                        observeCameraState(camera)
-                        ownedPreview = preview
-                        ownedImageCapture = imageCapture
-                        ownedVideoCapture = videoCapture
-                        updateTargetRotations()
-                        onStateChanged(State.Running)
-                    } catch (error: Exception) {
-                        try {
-                            cameraProvider.unbind(preview, imageCapture, videoCapture)
-                        } catch (_: Exception) {
-                            // Binding cleanup is best-effort after a partial startup failure.
+                    pendingPreview = preview
+                    val selector = CameraSelector.Builder()
+                        .requireLensFacing(lensFacing)
+                        .build()
+
+                    // PreviewView only exposes a valid ViewPort after it has
+                    // non-zero laid-out dimensions. Wait for layout rather than
+                    // binding capture use cases with an unrelated crop region.
+                    val bindWhenReady = object : View.OnLayoutChangeListener {
+                        override fun onLayoutChange(
+                            view: View,
+                            left: Int,
+                            top: Int,
+                            right: Int,
+                            bottom: Int,
+                            oldLeft: Int,
+                            oldTop: Int,
+                            oldRight: Int,
+                            oldBottom: Int
+                        ) {
+                            bindUseCasesWhenViewportReady(
+                                cameraProvider,
+                                selector,
+                                preview,
+                                imageCapture,
+                                videoCapture,
+                                requestGeneration
+                            )
                         }
-                        preview.setSurfaceProvider(null)
-                        failStart(
-                            requestGeneration,
-                            error.message ?: "Tidak dapat mengaktifkan kamera."
-                        )
                     }
+                    pendingViewportListener = bindWhenReady
+                    previewView.addOnLayoutChangeListener(bindWhenReady)
+                    bindUseCasesWhenViewportReady(
+                        cameraProvider,
+                        selector,
+                        preview,
+                        imageCapture,
+                        videoCapture,
+                        requestGeneration
+                    )
                 } catch (error: Exception) {
                     failStart(
                         requestGeneration,
@@ -176,6 +191,54 @@ internal class CameraXSession(
             failStart(
                 requestGeneration,
                 error.message ?: "Tidak dapat memulai kamera."
+            )
+        }
+    }
+
+    private fun bindUseCasesWhenViewportReady(
+        cameraProvider: ProcessCameraProvider,
+        selector: CameraSelector,
+        preview: Preview,
+        imageCapture: ImageCapture,
+        videoCapture: VideoCapture<Recorder>,
+        requestGeneration: Int
+    ) {
+        if (stopped || requestGeneration != generation) return
+        val viewPort = previewView.viewPort ?: return
+
+        pendingViewportListener?.let(previewView::removeOnLayoutChangeListener)
+        pendingViewportListener = null
+        pendingPreview = null
+
+        try {
+            val group = UseCaseGroup.Builder()
+                .setViewPort(viewPort)
+                .addUseCase(preview)
+                .addUseCase(imageCapture)
+                .addUseCase(videoCapture)
+                .build()
+            val camera = cameraProvider.bindToLifecycle(
+                lifecycleOwner,
+                selector,
+                group
+            )
+            provider = cameraProvider
+            observeCameraState(camera)
+            ownedPreview = preview
+            ownedImageCapture = imageCapture
+            ownedVideoCapture = videoCapture
+            updateTargetRotations()
+            onStateChanged(State.Running)
+        } catch (error: Exception) {
+            try {
+                cameraProvider.unbind(preview, imageCapture, videoCapture)
+            } catch (_: Exception) {
+                // Best-effort cleanup after a failed grouped bind.
+            }
+            preview.setSurfaceProvider(null)
+            failStart(
+                requestGeneration,
+                error.message ?: "Tidak dapat mengaktifkan kamera."
             )
         }
     }
@@ -293,6 +356,10 @@ internal class CameraXSession(
         stopped = true
         generation++
         unregisterDisplayListener()
+        pendingViewportListener?.let(previewView::removeOnLayoutChangeListener)
+        pendingViewportListener = null
+        pendingPreview?.setSurfaceProvider(null)
+        pendingPreview = null
 
         removeCameraStateObserver()
         val currentProvider = provider
@@ -561,6 +628,10 @@ internal class CameraXSession(
         stopped = true
         generation++
         unregisterDisplayListener()
+        pendingViewportListener?.let(previewView::removeOnLayoutChangeListener)
+        pendingViewportListener = null
+        pendingPreview?.setSurfaceProvider(null)
+        pendingPreview = null
 
         val recording = activeRecording
         if (recording != null) {
