@@ -50,22 +50,33 @@ private fun CameraControlLabel(text: String, rotationDegrees: Float) {
  * The parent Button keeps its normal orientation and touch target, matching the
  * control-layout approach used by Jetpack Camera App.
  */
-private fun Modifier.rotateLayoutToGravity(rotationDegrees: Float): Modifier {
-    val normalized = ((rotationDegrees % 360f) + 360f) % 360f
-    if (normalized != 90f && normalized != 270f) return this
-
-    return layout { measurable, constraints ->
-        val childConstraints = Constraints(
-            minWidth = constraints.minHeight,
-            maxWidth = constraints.maxHeight,
-            minHeight = constraints.minWidth,
-            maxHeight = constraints.maxWidth
-        )
+private fun Modifier.rotateLayoutToGravity(rotationDegrees: Float): Modifier =
+    layout { measurable, constraints ->
+        val normalized = ((rotationDegrees % 360f) + 360f) % 360f
+        val swapAxes = normalized == 90f || normalized == 270f
+        val childConstraints = if (swapAxes) {
+            val swappedMaxWidth = if (constraints.hasBoundedHeight) {
+                constraints.maxHeight
+            } else {
+                constraints.maxWidth
+            }
+            val swappedMaxHeight = if (constraints.hasBoundedWidth) {
+                constraints.maxWidth
+            } else {
+                constraints.maxHeight
+            }
+            Constraints(
+                minWidth = constraints.minHeight.coerceAtMost(swappedMaxWidth),
+                maxWidth = swappedMaxWidth,
+                minHeight = constraints.minWidth.coerceAtMost(swappedMaxHeight),
+                maxHeight = swappedMaxHeight
+            )
+        } else {
+            constraints
+        }
         val placeable = measurable.measure(childConstraints)
-        // Clamp the swapped dimensions back to the parent's original bounds.
-        // This preserves valid constraints for both bounded and unbounded axes.
-        val layoutWidth = constraints.constrainWidth(placeable.height)
-        val layoutHeight = constraints.constrainHeight(placeable.width)
+        val layoutWidth = if (swapAxes) placeable.height else placeable.width
+        val layoutHeight = if (swapAxes) placeable.width else placeable.height
         layout(layoutWidth, layoutHeight) {
             val offsetX = (layoutWidth - placeable.width) / 2
             val offsetY = (layoutHeight - placeable.height) / 2
@@ -74,7 +85,6 @@ private fun Modifier.rotateLayoutToGravity(rotationDegrees: Float): Modifier {
             }
         }
     }
-}
 
 /**
  * CameraX/PreviewView own preview crop and orientation transforms.
