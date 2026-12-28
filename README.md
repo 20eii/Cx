@@ -22,6 +22,7 @@ Clean Android CameraX foundation using Kotlin and Jetpack Compose.
 - Display target rotations continue to update immediately, including during recording. If the viewport changes mid-recording, the active clip is not interrupted; the shared crop is refreshed after Finalize.
 - VideoCapture uses MIRROR_MODE_ON_FRONT_ONLY so front-camera video follows the default mirrored PreviewView while rear-camera video remains unmirrored.
 - Front-camera photos set ImageCapture.Metadata.reversedHorizontal in JPEG EXIF so compatible image viewers display them mirrored like PreviewView; rear-camera photos keep this flag disabled. This is EXIF orientation metadata, not a pixel-level rewrite, so viewers that ignore EXIF may display the unmirrored sensor image.
+- Flash and torch controls are capability-gated per bound lens using CameraInfo.hasFlashUnit(); still-photo flash cycles Off/Auto/On, while continuous torch uses CameraControl.enableTorch() and CameraInfo.torchState for UI state. Torch remains available during video capture when the active camera reports a flash unit.
 
 ## Build
 Open this repository in Android Studio with JDK 17 and allow Gradle sync.
