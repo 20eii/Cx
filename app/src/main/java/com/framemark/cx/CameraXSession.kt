@@ -11,6 +11,7 @@ import android.hardware.display.DisplayManager
 import android.view.Display
 import android.view.Surface
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.CameraState
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
@@ -26,6 +27,7 @@ import androidx.camera.video.VideoRecordEvent
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.Observer
 import java.util.concurrent.Executor
 
 /**
@@ -34,12 +36,20 @@ import java.util.concurrent.Executor
  * All CameraX binding and callbacks are serialized on the main executor.
  * A generation token prevents late callbacks from updating a stopped session.
  */
+internal sealed interface CameraConnectionStatus {
+    data object Connecting : CameraConnectionStatus
+    data object Ready : CameraConnectionStatus
+    data object WaitingForOtherApp : CameraConnectionStatus
+    data class Unavailable(val errorCode: Int) : CameraConnectionStatus
+}
+
 internal class CameraXSession(
     context: Context,
     private val lifecycleOwner: LifecycleOwner,
     private val previewView: PreviewView,
     private val onStateChanged: (State) -> Unit,
-    private val onRotationChanged: (Int) -> Unit
+    private val onRotationChanged: (Int) -> Unit,
+    private val onCameraStatusChanged: (CameraConnectionStatus) -> Unit
 ) {
     sealed interface State {
         data object Idle : State
@@ -74,6 +84,8 @@ internal class CameraXSession(
     private var generation = 0
     private var stopped = true
     private var provider: ProcessCameraProvider? = null
+    private var boundCamera: androidx.camera.core.Camera? = null
+    private var cameraStateObserver: Observer<CameraState>? = null
     private var ownedPreview: Preview? = null
     private var ownedImageCapture: ImageCapture? = null
     private var ownedVideoCapture: VideoCapture<Recorder>? = null
@@ -122,7 +134,7 @@ internal class CameraXSession(
                     }
 
                     try {
-                        cameraProvider.bindToLifecycle(
+                        val camera = cameraProvider.bindToLifecycle(
                             lifecycleOwner,
                             CameraSelector.DEFAULT_BACK_CAMERA,
                             preview,
@@ -130,6 +142,7 @@ internal class CameraXSession(
                             videoCapture
                         )
                         provider = cameraProvider
+                        observeCameraState(camera)
                         ownedPreview = preview
                         ownedImageCapture = imageCapture
                         ownedVideoCapture = videoCapture
@@ -162,6 +175,47 @@ internal class CameraXSession(
         }
     }
 
+    private fun observeCameraState(camera: androidx.camera.core.Camera) {
+        removeCameraStateObserver()
+        boundCamera = camera
+        val observer = Observer<CameraState> { cameraState ->
+            if (stopped) return@Observer
+
+            val errorCode = cameraState.error?.code
+            when (cameraState.type) {
+                CameraState.Type.OPEN -> onCameraStatusChanged(CameraConnectionStatus.Ready)
+                CameraState.Type.OPENING -> {
+                    if (errorCode == CameraState.ERROR_CAMERA_IN_USE ||
+                        errorCode == CameraState.ERROR_MAX_CAMERAS_IN_USE
+                    ) {
+                        onCameraStatusChanged(CameraConnectionStatus.WaitingForOtherApp)
+                    } else {
+                        onCameraStatusChanged(CameraConnectionStatus.Connecting)
+                    }
+                }
+                CameraState.Type.PENDING_OPEN ->
+                    onCameraStatusChanged(CameraConnectionStatus.WaitingForOtherApp)
+                CameraState.Type.CLOSING, CameraState.Type.CLOSED -> {
+                    if (errorCode != null) {
+                        onCameraStatusChanged(CameraConnectionStatus.Unavailable(errorCode))
+                    }
+                }
+            }
+        }
+        cameraStateObserver = observer
+        camera.cameraInfo.cameraState.observe(lifecycleOwner, observer)
+    }
+
+    private fun removeCameraStateObserver() {
+        val camera = boundCamera
+        val observer = cameraStateObserver
+        if (camera != null && observer != null) {
+            camera.cameraInfo.cameraState.removeObserver(observer)
+        }
+        cameraStateObserver = null
+        boundCamera = null
+    }
+
     /**
      * Return a failed startup to a retryable state and reject every callback
      * created by the failed attempt.
@@ -173,6 +227,8 @@ internal class CameraXSession(
         generation++
         unregisterDisplayListener()
 
+        removeCameraStateObserver()
+        removeCameraStateObserver()
         val currentProvider = provider
         val currentPreview = ownedPreview
         val currentImageCapture = ownedImageCapture
