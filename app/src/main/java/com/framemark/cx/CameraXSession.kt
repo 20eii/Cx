@@ -794,7 +794,7 @@ internal class CameraXSession(
                     photoCaptureInProgress = false
                     onStateChanged(
                         State.PhotoFailed(
-                            prepareError?.message ?: "Tidak dapat menyiapkan penyimpanan foto."
+                            MediaStorePhotoOutput.describeFailure(prepareError)
                         )
                     )
                     applyPendingViewportRefreshIfSafe()
@@ -829,14 +829,14 @@ internal class CameraXSession(
                                 transaction,
                                 publish = true,
                                 callbackExecutor = mainExecutor
-                            ) { saved ->
+                            ) { saved, finishError ->
                                 if (stopped || requestGeneration != generation) return@finish
                                 photoCaptureInProgress = false
                                 if (saved) {
                                     onStateChanged(State.PhotoSaved(displayName))
                                 } else {
                                     onStateChanged(
-                                        State.PhotoFailed("Foto gagal dipublikasikan ke galeri.")
+                                        State.PhotoFailed(MediaStorePhotoOutput.describeFailure(finishError))
                                     )
                                 }
                                 applyPendingViewportRefreshIfSafe()
@@ -854,7 +854,7 @@ internal class CameraXSession(
                                 photoCaptureInProgress = false
                                 onStateChanged(
                                     State.PhotoFailed(
-                                        exception.message ?: "Gagal menyimpan foto."
+                                        MediaStorePhotoOutput.describeFailure(exception)
                                     )
                                 )
                                 applyPendingViewportRefreshIfSafe()
@@ -872,7 +872,7 @@ internal class CameraXSession(
                     if (stopped || requestGeneration != generation) return@finish
                     photoCaptureInProgress = false
                     onStateChanged(
-                        State.PhotoFailed(error.message ?: "Tidak dapat mengambil foto.")
+                        State.PhotoFailed(MediaStorePhotoOutput.describeFailure(error))
                     )
                     applyPendingViewportRefreshIfSafe()
                 }
