@@ -599,6 +599,10 @@ internal class CameraXSession(
     fun onHostStopped() {
         hostStarted = false
         unregisterDisplayListener()
+        // A real background transition is different from an internal rebind:
+        // discard the old sensor reading so resume starts from the current
+        // display rotation until the orientation listener reports a fresh angle.
+        orientationTargetRotation = null
         if (activeRecording != null) {
             stopRecording()
         }
