@@ -2,6 +2,7 @@ package com.framemark.cx
 
 import android.content.ContentUris
 import android.content.Context
+import android.os.Bundle
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
@@ -70,13 +71,27 @@ internal object MediaStoreRecovery {
             "${MediaStore.MediaColumns.DATE_ADDED} < ?"
 
         try {
-            resolver.query(
-                collection,
-                projection,
-                selection,
-                arrayOf(relativePath, cutoffSeconds.toString()),
-                null
-            )?.use { cursor ->
+            val selectionArgs = arrayOf(relativePath, cutoffSeconds.toString())
+            val cursor = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val queryArgs = Bundle().apply {
+                    putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_ONLY)
+                    putString(android.content.ContentResolver.QUERY_ARG_SQL_SELECTION, selection)
+                    putStringArray(
+                        android.content.ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS,
+                        selectionArgs
+                    )
+                }
+                resolver.query(collection, projection, queryArgs, null)
+            } else {
+                resolver.query(
+                    MediaStore.setIncludePending(collection),
+                    projection,
+                    selection,
+                    selectionArgs,
+                    null
+                )
+            }
+            cursor?.use { cursor ->
                 val idColumn = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
                 while (cursor.moveToNext()) {
                     abandonedUris += ContentUris.withAppendedId(
@@ -88,7 +103,16 @@ internal object MediaStoreRecovery {
 
             abandonedUris.forEach { uri ->
                 try {
-                    resolver.delete(uri, null, null)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        resolver.delete(
+                            uri,
+                            Bundle().apply {
+                                putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_ONLY)
+                            }
+                        )
+                    } else {
+                        resolver.delete(MediaStore.setIncludePending(uri), null, null)
+                    }
                 } catch (_: Exception) {
                     // Best effort: one stale row must not abort the remaining cleanup.
                 }
