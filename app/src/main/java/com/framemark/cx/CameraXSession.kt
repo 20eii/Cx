@@ -328,6 +328,16 @@ internal class CameraXSession(
         // use case before deriving the ViewPort; otherwise the group can bind a
         // landscape ViewPort around a Preview still configured for portrait.
         val targetRotation = currentTargetRotation()
+        onTargetRotationChanged(targetRotation)
+
+        // If the sensor already reports landscape while the host window remains
+        // portrait, let CameraPreview resize AndroidView to its landscape frame
+        // before asking PreviewView for a ViewPort. The layout listener above
+        // retries this method after the new measured bounds are available.
+        val targetIsLandscape = targetRotation == Surface.ROTATION_90 ||
+            targetRotation == Surface.ROTATION_270
+        if (targetIsLandscape && previewView.height >= previewView.width) return
+
         preview.targetRotation = targetRotation
         imageCapture.targetRotation = targetRotation
         videoCapture.targetRotation = targetRotation
