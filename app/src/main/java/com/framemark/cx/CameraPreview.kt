@@ -168,7 +168,7 @@ fun CameraPreview(modifier: Modifier = Modifier) {
         }
 
         Text(
-            text = "Display ROTATION_" + (displayRotation * 90),
+            text = "Target ROTATION_" + (displayRotation * 90),
             color = Color.White,
             modifier = Modifier.align(Alignment.TopEnd).padding(12.dp)
         )
