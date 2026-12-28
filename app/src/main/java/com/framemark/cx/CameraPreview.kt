@@ -25,8 +25,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.unit.dp
 import android.view.Surface
@@ -36,7 +37,36 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 
 @Composable
 private fun CameraControlLabel(text: String, rotationDegrees: Float) {
-    Text(text = text, modifier = Modifier.rotate(rotationDegrees))
+    Text(text = text, modifier = Modifier.rotateLayoutToGravity(rotationDegrees))
+}
+
+/**
+ * Rotates only the label while swapping its measured bounds for quarter turns.
+ * The parent Button keeps its normal orientation and touch target, matching the
+ * control-layout approach used by Jetpack Camera App.
+ */
+private fun Modifier.rotateLayoutToGravity(rotationDegrees: Float): Modifier {
+    val normalized = ((rotationDegrees % 360f) + 360f) % 360f
+    if (normalized != 90f && normalized != 270f) return this
+
+    return layout { measurable, constraints ->
+        val childConstraints = Constraints(
+            minWidth = constraints.minHeight,
+            maxWidth = constraints.maxHeight,
+            minHeight = constraints.minWidth,
+            maxHeight = constraints.maxWidth
+        )
+        val placeable = measurable.measure(childConstraints)
+        val layoutWidth = placeable.height
+        val layoutHeight = placeable.width
+        layout(layoutWidth, layoutHeight) {
+            val offsetX = (layoutWidth - placeable.width) / 2
+            val offsetY = (layoutHeight - placeable.height) / 2
+            placeable.placeWithLayer(offsetX, offsetY) {
+                rotationZ = normalized
+            }
+        }
+    }
 }
 
 /**
@@ -57,12 +87,12 @@ fun CameraPreview(modifier: Modifier = Modifier) {
     var sessionState by remember {
         mutableStateOf<CameraXSession.State>(CameraXSession.State.Idle)
     }
-    var displayRotation by remember { mutableStateOf(Surface.ROTATION_0) }
-    val isLandscape = displayRotation == Surface.ROTATION_90 ||
-        displayRotation == Surface.ROTATION_270
+    var targetRotation by remember { mutableStateOf(Surface.ROTATION_0) }
+    val isLandscape = targetRotation == Surface.ROTATION_90 ||
+        targetRotation == Surface.ROTATION_270
     // Keep control hit targets/layout fixed; rotate only their labels with the device.
     // The sensor mapping in CameraXSession maps physical-right to ROTATION_270.
-    val controlLabelRotation = when (displayRotation) {
+    val controlLabelRotation = when (targetRotation) {
         Surface.ROTATION_90 -> 90f
         Surface.ROTATION_270 -> -90f
         else -> 0f
@@ -79,7 +109,7 @@ fun CameraPreview(modifier: Modifier = Modifier) {
             lifecycleOwner = lifecycleOwner,
             previewView = previewView,
             onStateChanged = { sessionState = it },
-            onRotationChanged = { displayRotation = it },
+            onTargetRotationChanged = { targetRotation = it },
             onOrientationDiagnosticChanged = { orientationDiagnostic = it },
             onCameraStatusChanged = { cameraStatus = it },
             onFlashStatusChanged = { flashStatus = it },
@@ -199,7 +229,7 @@ fun CameraPreview(modifier: Modifier = Modifier) {
         }
 
         Text(
-            text = "Target ROTATION_${displayRotation * 90}\n$orientationDiagnostic",
+            text = "Target ROTATION_${targetRotation * 90}\n$orientationDiagnostic",
             color = Color.White,
             modifier = Modifier.align(Alignment.TopEnd).padding(12.dp)
         )
