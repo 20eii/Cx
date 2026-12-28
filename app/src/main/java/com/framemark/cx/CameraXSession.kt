@@ -102,6 +102,7 @@ internal class CameraXSession(
         val imageCapture = ownedImageCapture ?: return
         if (stopped) return
 
+        imageCapture.targetRotation = previewView.display?.rotation ?: imageCapture.targetRotation
         val resolver = appContext.contentResolver
         val displayName = "CX_${System.currentTimeMillis()}.jpg"
         val values = ContentValues().apply {
