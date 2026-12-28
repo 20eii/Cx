@@ -47,6 +47,7 @@ internal object MediaStorePhotoOutput {
         val resolver = appContext.contentResolver
         ioExecutor.execute {
             var uri: Uri? = null
+            var openedStream: OutputStream? = null
             try {
                 val values = ContentValues().apply {
                     put(MediaStore.Images.Media.DISPLAY_NAME, displayName)
@@ -64,7 +65,7 @@ internal object MediaStorePhotoOutput {
                             ),
                             "Cx"
                         )
-                        if (!photoDirectory.exists() && !photoDirectory.mkdirs()) {
+                        if (!photoDirectory.isDirectory && !photoDirectory.mkdirs()) {
                             throw IOException("Folder Pictures/Cx tidak dapat dibuat.")
                         }
                         put(
@@ -86,9 +87,16 @@ internal object MediaStorePhotoOutput {
 
                 val outputStream = resolver.openOutputStream(uri, "w")
                     ?: throw IOException("MediaStore tidak dapat membuka file foto.")
+                openedStream = outputStream
                 val transaction = Transaction(uri, outputStream)
                 callbackExecutor.execute { callback(transaction, null) }
+                openedStream = null // Ownership transferred to the callback/session.
             } catch (error: Exception) {
+                try {
+                    openedStream?.close()
+                } catch (_: Exception) {
+                    // Continue with exact-row cleanup even if stream close fails.
+                }
                 uri?.let {
                     try {
                         if (deleteOwnedRow(resolver, it)) {
