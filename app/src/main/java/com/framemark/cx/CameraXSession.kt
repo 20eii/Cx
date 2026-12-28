@@ -1035,15 +1035,18 @@ internal class CameraXSession(
         try {
             recording.stop()
         } catch (stopError: Exception) {
-            activeRecording = null
-            activeRecordingGeneration = null
-            pendingVideoFailure = null
-            onStateChanged(
-                State.VideoFailed(
-                    "$message Tidak dapat menghentikan rekaman: " +
-                        (stopError.message ?: "kesalahan tidak diketahui.")
-                )
-            )
+            val stopMessage = "$message Tidak dapat menghentikan rekaman: " +
+                (stopError.message ?: "kesalahan tidak diketahui.")
+            pendingVideoFailure = stopMessage
+            // close() is the documented equivalent of stop() and is idempotent.
+            // Keep the Recording reference until Finalize confirms the final state.
+            try {
+                recording.close()
+            } catch (closeError: Exception) {
+                pendingVideoFailure = "$stopMessage Gagal menutup rekaman: " +
+                    (closeError.message ?: "kesalahan tidak diketahui.")
+            }
+            onStateChanged(State.FinalizingVideo)
         }
     }
 
@@ -1072,12 +1075,17 @@ internal class CameraXSession(
         try {
             recording.stop()
         } catch (error: Exception) {
-            activeRecording = null
-            activeRecordingGeneration = null
-            pendingVideoFailure = null
-            onStateChanged(
-                State.VideoFailed(error.message ?: "Tidak dapat menghentikan rekaman.")
-            )
+            val message = "Tidak dapat menghentikan rekaman: " +
+                (error.message ?: "kesalahan tidak diketahui.")
+            pendingVideoFailure = message
+            // Retain the active reference until Finalize; close() is safe to retry.
+            try {
+                recording.close()
+            } catch (closeError: Exception) {
+                pendingVideoFailure = "$message Gagal menutup rekaman: " +
+                    (closeError.message ?: "kesalahan tidak diketahui.")
+            }
+            onStateChanged(State.FinalizingVideo)
         }
     }
 
@@ -1103,10 +1111,18 @@ internal class CameraXSession(
                 try {
                     // Keep the use cases bound until CameraX delivers Finalize.
                     recording.stop()
-                } catch (_: Exception) {
-                    activeRecording = null
-                    activeRecordingGeneration = null
-                    finishTeardown()
+                } catch (stopError: Exception) {
+                    pendingVideoFailure = "Penghentian rekaman mengalami kendala: " +
+                        (stopError.message ?: "kesalahan tidak diketahui.")
+                    // Do not unbind the VideoCapture while its Recording is unresolved.
+                    // close() is equivalent to stop(); Finalize remains authoritative.
+                    try {
+                        recording.close()
+                    } catch (closeError: Exception) {
+                        pendingVideoFailure = pendingVideoFailure +
+                            " Penutupan rekaman juga gagal: " +
+                            (closeError.message ?: "kesalahan tidak diketahui.")
+                    }
                 }
             }
             return
