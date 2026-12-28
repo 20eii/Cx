@@ -7,6 +7,7 @@ Clean Android CameraX foundation using Kotlin and Jetpack Compose.
 - Camera permission is re-checked on every `ON_RESUME`, so revoking it in system Settings removes the camera screen instead of continuing with stale permission state.
 - Permission requests persist whether a request has already been attempted. When Android no longer offers the permission rationale, the gate directs the user to this app's system settings instead of repeatedly launching a request that cannot succeed.
 - On Android 10 and newer, startup recovery asynchronously removes only this app's pending MediaStore rows in `Pictures/Cx/` and `Movies/Cx/` that are older than 24 hours. Recent pending items are preserved; cleanup failures are non-fatal. Android 9 and older are skipped because this recovery uses scoped-storage pending-item semantics.
+- CameraX artifacts are pinned to 1.5.3. This stable line includes improved `VideoRecordEvent.Finalize.ERROR_INSUFFICIENT_STORAGE` reporting; the UI explains that a video output may exist after a storage failure but is not guaranteed to be complete or playable. Storage-full behavior still requires physical-device validation.
 - Camera session state is intentionally transient: after Android recreates the app process, a fresh `CameraXSession` and provider binding are created; an in-progress recording is not resumed automatically.
 - A force-stop, process kill, or device shutdown during recording may prevent CameraX from delivering `VideoRecordEvent.Finalize`; only a successful Finalize is treated as a saved clip. Startup recovery removes abandoned pending rows after 24 hours but cannot reconstruct or guarantee playback of an interrupted MP4.
 - A dedicated `CameraXSession` owns Preview, ImageCapture, and VideoCapture use cases.
@@ -43,5 +44,6 @@ Open this repository in Android Studio with JDK 17 and allow Gradle sync.
 2. Validate flash/torch behavior on physical devices, including lenses with and without flash hardware.
 3. Validate front-camera photo EXIF mirroring and front-camera video mirroring on physical devices; confirm how the target gallery handles EXIF orientation.
 4. Validate behavior on physical devices, including Samsung Galaxy A51, across portrait, reverse portrait, and both landscape orientations.
+5. Validate photo and video capture with nearly-full and completely-full storage on Android 9, 10, 13, and 15; confirm partial-output handling and MediaStore cleanup.
 
 No build, tests, lint, or CI are run automatically as part of this work.
