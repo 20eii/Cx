@@ -162,7 +162,7 @@ internal class CameraXSession(
 
     private fun unregisterDisplayListener() {
         if (!displayListenerRegistered) return
-        unregisterDisplayListener()
+        displayManager.unregisterDisplayListener(displayListener)
         displayListenerRegistered = false
     }
 
