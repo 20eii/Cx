@@ -610,10 +610,15 @@ internal class CameraXSession(
     fun setTorchEnabled(enabled: Boolean) {
         if (stopped || !hasFlashUnit) return
         val camera = boundCamera ?: return
+        val requestGeneration = generation
+        val requestId = ++torchRequestId
         try {
             val torchFuture = camera.cameraControl.enableTorch(enabled)
             torchFuture.addListener(
                 {
+                    if (stopped || requestGeneration != generation ||
+                        boundCamera !== camera || requestId != torchRequestId
+                    ) return@addListener
                     try {
                         // Read the same future so unsupported/closed-camera failures are handled.
                         torchFuture.get()
@@ -628,13 +633,17 @@ internal class CameraXSession(
                 mainExecutor
             )
         } catch (_: Exception) {
-            onFlashStatusChanged(
-                CameraFlashStatus(
-                    hasFlashUnit,
-                    camera.cameraInfo.torchState.value == androidx.camera.core.TorchState.ON,
-                    photoFlashMode
+            if (!stopped && requestGeneration == generation &&
+                boundCamera === camera && requestId == torchRequestId
+            ) {
+                onFlashStatusChanged(
+                    CameraFlashStatus(
+                        hasFlashUnit,
+                        camera.cameraInfo.torchState.value == androidx.camera.core.TorchState.ON,
+                        photoFlashMode
+                    )
                 )
-            )
+            }
         }
     }
 
