@@ -46,13 +46,20 @@ internal sealed interface CameraConnectionStatus {
     data class Unavailable(val errorCode: Int) : CameraConnectionStatus
 }
 
+internal data class CameraFlashStatus(
+    val hasFlashUnit: Boolean = false,
+    val torchEnabled: Boolean = false,
+    val photoFlashMode: Int = ImageCapture.FLASH_MODE_OFF
+)
+
 internal class CameraXSession(
     context: Context,
     private val lifecycleOwner: LifecycleOwner,
     private val previewView: PreviewView,
     private val onStateChanged: (State) -> Unit,
     private val onRotationChanged: (Int) -> Unit,
-    private val onCameraStatusChanged: (CameraConnectionStatus) -> Unit
+    private val onCameraStatusChanged: (CameraConnectionStatus) -> Unit,
+    private val onFlashStatusChanged: (CameraFlashStatus) -> Unit
 ) {
     sealed interface State {
         data object Idle : State
@@ -93,6 +100,9 @@ internal class CameraXSession(
     private var provider: ProcessCameraProvider? = null
     private var boundCamera: androidx.camera.core.Camera? = null
     private var cameraStateObserver: Observer<CameraState>? = null
+    private var torchStateObserver: Observer<Int>? = null
+    private var photoFlashMode = ImageCapture.FLASH_MODE_OFF
+    private var hasFlashUnit = false
     private var ownedPreview: Preview? = null
     private var pendingPreview: Preview? = null
     private var pendingViewportListener: View.OnLayoutChangeListener? = null
@@ -238,7 +248,17 @@ internal class CameraXSession(
                 group
             )
             provider = cameraProvider
+            hasFlashUnit = camera.cameraInfo.hasFlashUnit()
+            photoFlashMode = ImageCapture.FLASH_MODE_OFF
+            imageCapture.flashMode = photoFlashMode
             observeCameraState(camera)
+            onFlashStatusChanged(
+                CameraFlashStatus(
+                    hasFlashUnit = hasFlashUnit,
+                    torchEnabled = camera.cameraInfo.torchState.value == androidx.camera.core.TorchState.ON,
+                    photoFlashMode = photoFlashMode
+                )
+            )
             ownedPreview = preview
             ownedImageCapture = imageCapture
             ownedVideoCapture = videoCapture
@@ -301,6 +321,18 @@ internal class CameraXSession(
         }
         cameraStateObserver = observer
         camera.cameraInfo.cameraState.observe(lifecycleOwner, observer)
+
+        val torchObserver = Observer<Int> { torchState ->
+            onFlashStatusChanged(
+                CameraFlashStatus(
+                    hasFlashUnit = hasFlashUnit,
+                    torchEnabled = torchState == androidx.camera.core.TorchState.ON,
+                    photoFlashMode = photoFlashMode
+                )
+            )
+        }
+        torchStateObserver = torchObserver
+        camera.cameraInfo.torchState.observe(lifecycleOwner, torchObserver)
     }
 
     private fun removeCameraStateObserver() {
@@ -310,7 +342,14 @@ internal class CameraXSession(
             camera.cameraInfo.cameraState.removeObserver(observer)
         }
         cameraStateObserver = null
+        val torchObserver = torchStateObserver
+        if (camera != null && torchObserver != null) {
+            camera.cameraInfo.torchState.removeObserver(torchObserver)
+        }
+        torchStateObserver = null
         boundCamera = null
+        hasFlashUnit = false
+        onFlashStatusChanged(CameraFlashStatus())
     }
 
     /**
@@ -487,6 +526,61 @@ internal class CameraXSession(
         ownedPreview?.targetRotation = rotation
         ownedImageCapture?.targetRotation = rotation
         ownedVideoCapture?.targetRotation = rotation
+    }
+
+    /** Set flash behavior for subsequent still-photo captures. */
+    fun setPhotoFlashMode(mode: Int) {
+        if (stopped || !hasFlashUnit) return
+        if (mode != ImageCapture.FLASH_MODE_OFF &&
+            mode != ImageCapture.FLASH_MODE_AUTO &&
+            mode != ImageCapture.FLASH_MODE_ON
+        ) return
+        val imageCapture = ownedImageCapture ?: return
+        try {
+            imageCapture.flashMode = mode
+            photoFlashMode = mode
+            onFlashStatusChanged(
+                CameraFlashStatus(
+                    hasFlashUnit = hasFlashUnit,
+                    torchEnabled = boundCamera?.cameraInfo?.torchState?.value ==
+                        androidx.camera.core.TorchState.ON,
+                    photoFlashMode = photoFlashMode
+                )
+            )
+        } catch (_: IllegalArgumentException) {
+            // Keep the last valid mode if a device rejects the requested mode.
+        }
+    }
+
+    /** Toggle continuous torch; CameraX reports the applied state via TorchState LiveData. */
+    fun setTorchEnabled(enabled: Boolean) {
+        if (stopped || !hasFlashUnit) return
+        val camera = boundCamera ?: return
+        try {
+            camera.cameraControl.enableTorch(enabled).addListener(
+                {
+                    try {
+                        // Read the future result so unsupported/closed-camera failures are handled.
+                        camera.cameraControl.enableTorch(enabled).get()
+                    } catch (_: Exception) {
+                        val currentTorch = camera.cameraInfo.torchState.value ==
+                            androidx.camera.core.TorchState.ON
+                        onFlashStatusChanged(
+                            CameraFlashStatus(hasFlashUnit, currentTorch, photoFlashMode)
+                        )
+                    }
+                },
+                mainExecutor
+            )
+        } catch (_: Exception) {
+            onFlashStatusChanged(
+                CameraFlashStatus(
+                    hasFlashUnit,
+                    camera.cameraInfo.torchState.value == androidx.camera.core.TorchState.ON,
+                    photoFlashMode
+                )
+            )
+        }
     }
 
     fun takePhoto() {
