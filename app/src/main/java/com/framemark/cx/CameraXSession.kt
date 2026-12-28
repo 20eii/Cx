@@ -858,7 +858,7 @@ internal class CameraXSession(
             if (transaction == null) {
                 completePhotoOperation(
                     requestGeneration,
-                    if (!stopped && requestGeneration == generation) {
+                    if (!stopped && hostStarted && requestGeneration == generation) {
                         State.PhotoFailed(MediaStorePhotoOutput.describeFailure(prepareError))
                     } else {
                         null
@@ -867,7 +867,10 @@ internal class CameraXSession(
                 return@prepare
             }
 
-            if (stopped || requestGeneration != generation) {
+            // The host may leave the foreground while the MediaStore row
+            // is being prepared. Do not start a new camera capture in background;
+            // discard the prepared row and let the next foreground session recover.
+            if (stopped || !hostStarted || requestGeneration != generation) {
                 MediaStorePhotoOutput.finish(
                     appContext,
                     transaction,
