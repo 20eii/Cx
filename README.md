@@ -4,6 +4,9 @@ Clean Android CameraX foundation using Kotlin and Jetpack Compose.
 
 ## Current foundation
 - Runtime permission flow for camera access and legacy external storage on Android 9 and older.
+- Camera permission is re-checked on every `ON_RESUME`, so revoking it in system Settings removes the camera screen instead of continuing with stale permission state.
+- Camera session state is intentionally transient: after Android recreates the app process, a fresh `CameraXSession` and provider binding are created; an in-progress recording is not resumed automatically.
+- A force-stop, process kill, or device shutdown during recording may prevent CameraX from delivering `VideoRecordEvent.Finalize`; only a successful Finalize is treated as a saved clip, and recovery of incomplete MediaStore entries remains a future hardening task.
 - A dedicated `CameraXSession` owns Preview, ImageCapture, and VideoCapture use cases.
 - Still photos are saved as JPEG files in the device Pictures/Cx collection through MediaStore.
 - Video is saved as MP4 in Movies/Cx through MediaStore.
