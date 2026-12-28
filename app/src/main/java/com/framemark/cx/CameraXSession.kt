@@ -506,11 +506,19 @@ internal class CameraXSession(
             }
         }
 
+        // Save front-camera photos with horizontal-reversal EXIF metadata so
+        // image viewers that honor EXIF display them like the mirrored preview.
+        // Rear-camera photos retain their natural, unmirrored orientation.
+        val photoMetadata = ImageCapture.Metadata().apply {
+            setReversedHorizontal(lensFacing == CameraSelector.LENS_FACING_FRONT)
+        }
         val outputOptions = ImageCapture.OutputFileOptions.Builder(
             resolver,
             MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
             values
-        ).build()
+        )
+            .setMetadata(photoMetadata)
+            .build()
 
         val requestGeneration = generation
         photoCaptureInProgress = true
