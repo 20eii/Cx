@@ -16,6 +16,18 @@ android {
         versionName = "1.0"
     }
 
+    buildTypes {
+        getByName("debug") {
+            // Enable R8 shrinking/optimization for a smaller debug APK.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+        }
+    }
+
     buildFeatures {
         compose = true
     }
