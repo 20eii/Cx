@@ -38,6 +38,7 @@ internal object MediaStorePhotoOutput {
     )
 
     private val ioExecutor = Executors.newSingleThreadExecutor()
+    @Volatile private var recoveryReady = false
 
     fun prepare(
         context: Context,
@@ -51,6 +52,14 @@ internal object MediaStorePhotoOutput {
             var uri: Uri? = null
             var openedStream: OutputStream? = null
             try {
+                if (!recoveryReady) {
+                    throw IOException("Pemulihan penyimpanan foto belum selesai. Coba buka ulang aplikasi.")
+                }
+                val preferences = appContext.getSharedPreferences(JOURNAL_PREFS, Context.MODE_PRIVATE)
+                if (preferences.contains(KEY_URI) || preferences.contains(KEY_DISPLAY_NAME)) {
+                    throw IOException("Transaksi foto sebelumnya belum pulih. Coba buka ulang aplikasi.")
+                }
+
                 // Persist a unique intent before MediaStore insertion. If the
                 // process dies after insert but before the URI commit, startup
                 // can locate this exact row by display name and owned folder.
@@ -115,7 +124,13 @@ internal object MediaStorePhotoOutput {
                     } else {
                         deletePreparingRowsByName(resolver, displayName)
                     }
-                    if (cleaned) clearJournal(appContext, insertedUri)
+                    if (cleaned) {
+                        if (insertedUri != null) {
+                            clearJournal(appContext, insertedUri)
+                        } else {
+                            clearPreparingJournal(appContext, displayName)
+                        }
+                    }
                 } catch (_: Exception) {
                     // Keep the intent/URI journal if exact-row cleanup failed.
                 }
@@ -181,6 +196,7 @@ internal object MediaStorePhotoOutput {
         val uriString = preferences.getString(KEY_URI, null)
         val displayName = preferences.getString(KEY_DISPLAY_NAME, null)
         if (uriString == null && displayName == null) {
+            recoveryReady = true
             onComplete(true)
             return
         }
@@ -212,7 +228,10 @@ internal object MediaStorePhotoOutput {
                 false
             }
 
-            if (recovered) clearJournal(appContext, uri)
+            if (recovered) {
+                clearJournal(appContext, uri)
+                recoveryReady = true
+            }
             onComplete(recovered)
         }
     }
@@ -288,11 +307,18 @@ internal object MediaStorePhotoOutput {
             .putString(KEY_PHASE, phase)
             .commit()
 
+    private fun clearPreparingJournal(context: Context, expectedDisplayName: String) {
+        val preferences = context.getSharedPreferences(JOURNAL_PREFS, Context.MODE_PRIVATE)
+        if (preferences.getString(KEY_DISPLAY_NAME, null) != expectedDisplayName) return
+        preferences.edit().remove(KEY_URI).remove(KEY_DISPLAY_NAME).remove(KEY_PHASE).commit()
+    }
+
     private fun clearJournal(context: Context, expectedUri: Uri?) {
         val preferences = context.getSharedPreferences(JOURNAL_PREFS, Context.MODE_PRIVATE)
         if (expectedUri != null &&
             preferences.getString(KEY_URI, null) != expectedUri.toString()
         ) return
+        if (expectedUri == null && preferences.getString(KEY_URI, null) != null) return
         preferences.edit().remove(KEY_URI).remove(KEY_DISPLAY_NAME).remove(KEY_PHASE).commit()
     }
 
