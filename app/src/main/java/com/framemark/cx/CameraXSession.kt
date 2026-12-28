@@ -643,7 +643,7 @@ internal class CameraXSession(
 
     /** Focus at PreviewView coordinates; CameraX handles the preview crop/rotation transform. */
     fun focusAt(x: Float, y: Float) {
-        if (stopped || activeRecording == null && sessionNotReady()) return
+        if (stopped || sessionNotReady()) return
         val camera = boundCamera ?: return
         if (x < 0f || y < 0f || x > previewView.width || y > previewView.height) return
         val requestGeneration = generation
