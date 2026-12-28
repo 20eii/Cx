@@ -53,6 +53,7 @@ fun CameraPreview(modifier: Modifier = Modifier) {
     var cameraStatus by remember { mutableStateOf<CameraConnectionStatus>(CameraConnectionStatus.Connecting) }
     var flashStatus by remember { mutableStateOf(CameraFlashStatus()) }
     var zoomStatus by remember { mutableStateOf(CameraZoomStatus()) }
+    var exposureStatus by remember { mutableStateOf(CameraExposureStatus()) }
     var focusStatus by remember { mutableStateOf<Boolean?>(null) }
     val session = remember(context, lifecycleOwner, previewView) {
         CameraXSession(
@@ -64,6 +65,7 @@ fun CameraPreview(modifier: Modifier = Modifier) {
             onCameraStatusChanged = { cameraStatus = it },
             onFlashStatusChanged = { flashStatus = it },
             onZoomStatusChanged = { zoomStatus = it },
+            onExposureStatusChanged = { exposureStatus = it },
             onFocusStatusChanged = { focusStatus = it }
         )
     }
@@ -237,6 +239,26 @@ fun CameraPreview(modifier: Modifier = Modifier) {
                 Button(onClick = session::start) {
                     Text("Coba lagi")
                 }
+            }
+        }
+
+        if (cameraStatus is CameraConnectionStatus.Ready && exposureStatus.supported) {
+            Column(
+                modifier = Modifier.align(Alignment.BottomCenter)
+                    .padding(start = 32.dp, end = 32.dp, bottom = 205.dp)
+            ) {
+                Text(
+                    text = String.format(java.util.Locale.US, "EV %+.1f", exposureStatus.exposureEv),
+                    color = Color.White
+                )
+                Slider(
+                    value = exposureStatus.index.toFloat(),
+                    onValueChange = { session.setExposureCompensationIndex(it.toInt()) },
+                    valueRange = exposureStatus.minIndex.toFloat()..exposureStatus.maxIndex.toFloat(),
+                    steps = (exposureStatus.maxIndex - exposureStatus.minIndex - 1).coerceAtLeast(0),
+                    enabled = sessionState != CameraXSession.State.StartingVideo &&
+                        sessionState != CameraXSession.State.FinalizingVideo
+                )
             }
         }
 
