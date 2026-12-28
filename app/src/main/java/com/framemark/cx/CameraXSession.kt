@@ -318,6 +318,7 @@ internal class CameraXSession(
      * camera error. If a clip is active, teardown waits for its Finalize event.
      */
     fun retryCamera() {
+        if (photoCaptureInProgress) return
         if (stopped) {
             start()
             return
@@ -332,7 +333,7 @@ internal class CameraXSession(
      * CameraX never has two competing bindings from this session.
      */
     fun switchCamera() {
-        if (stopped || activeRecording != null) return
+        if (stopped || activeRecording != null || photoCaptureInProgress) return
         val currentProvider = provider ?: return
         val targetLens = if (lensFacing == CameraSelector.LENS_FACING_BACK) {
             CameraSelector.LENS_FACING_FRONT
@@ -693,6 +694,10 @@ internal class CameraXSession(
         if (stopped) return
         stopped = true
         generation++
+        // The previous generation's photo callback is now intentionally ignored.
+        // Clear its guard so a later session cannot inherit stale in-flight state.
+        photoCaptureInProgress = false
+        pendingViewportRefresh = false
         unregisterDisplayListener()
         pendingViewportListener?.let(previewView::removeOnLayoutChangeListener)
         pendingViewportListener = null
