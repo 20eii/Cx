@@ -146,11 +146,19 @@ fun CameraPreview(modifier: Modifier = Modifier) {
                 color = Color.White,
                 modifier = Modifier.align(Alignment.TopCenter).padding(16.dp)
             )
-            is CameraXSession.State.Failed -> Text(
-                text = state.message,
-                color = Color.White,
-                modifier = Modifier.align(Alignment.Center).padding(24.dp)
-            )
+            is CameraXSession.State.Failed -> Column(
+                modifier = Modifier.align(Alignment.Center).padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = state.message,
+                    color = Color.White
+                )
+                Button(onClick = session::start) {
+                    Text("Coba lagi")
+                }
+            }
         }
 
         when (sessionState) {
