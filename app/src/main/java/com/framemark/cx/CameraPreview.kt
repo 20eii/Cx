@@ -24,6 +24,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.unit.dp
 import android.view.Surface
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 
 /**
@@ -55,9 +57,24 @@ fun CameraPreview(modifier: Modifier = Modifier) {
         )
     }
 
-    DisposableEffect(session) {
-        session.start()
-        onDispose { session.stop() }
+    DisposableEffect(session, lifecycleOwner) {
+        val lifecycleObserver = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> session.start()
+                Lifecycle.Event.ON_STOP -> session.stop()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(lifecycleObserver)
+        // addObserver dispatches the current lifecycle state; this also covers
+        // owners that are already STARTED when this composable enters composition.
+        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            session.start()
+        }
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(lifecycleObserver)
+            session.stop()
+        }
     }
 
     Box(modifier = modifier.background(Color.Black)) {
