@@ -43,6 +43,35 @@ import java.util.concurrent.TimeUnit
  * All CameraX binding and callbacks are serialized on the main executor.
  * A generation token prevents late callbacks from updating a stopped session.
  */
+/**
+ * Converts a raw physical orientation reading into CameraX's target rotation,
+ * retaining the previous quadrant until the sensor has crossed a 50-degree
+ * boundary (45 degrees plus 5 degrees of hysteresis), as in Jetpack Camera App.
+ */
+private fun debouncedTargetRotation(previousTargetRotation: Int, orientationDegrees: Int): Int {
+    if (orientationDegrees == OrientationEventListener.ORIENTATION_UNKNOWN) {
+        return previousTargetRotation
+    }
+
+    val previousPhysicalDegrees = when (previousTargetRotation) {
+        Surface.ROTATION_90 -> 270
+        Surface.ROTATION_180 -> 180
+        Surface.ROTATION_270 -> 90
+        else -> 0
+    }
+    val rawDistance = kotlin.math.abs(previousPhysicalDegrees - orientationDegrees)
+    val distance = minOf(rawDistance, 360 - rawDistance)
+    if (distance < 50) return previousTargetRotation
+
+    val snappedPhysicalDegrees = ((orientationDegrees + 45) / 90 * 90) % 360
+    return when (snappedPhysicalDegrees) {
+        90 -> Surface.ROTATION_270
+        180 -> Surface.ROTATION_180
+        270 -> Surface.ROTATION_90
+        else -> Surface.ROTATION_0
+    }
+}
+
 internal sealed interface CameraConnectionStatus {
     data object Connecting : CameraConnectionStatus
     data object Ready : CameraConnectionStatus
@@ -132,18 +161,22 @@ internal class CameraXSession(
                 onOrientationDiagnosticChanged("Sensor aktif · sudut ${orientation}°")
             }
 
-            // OrientationEventListener reports the physical device angle clockwise
-            // from its natural orientation. CameraX expects a Surface rotation.
-            val rotation = when (orientation) {
-                in 45 until 135 -> Surface.ROTATION_270
-                in 135 until 225 -> Surface.ROTATION_180
-                in 225 until 315 -> Surface.ROTATION_90
-                else -> Surface.ROTATION_0
-            }
-            if (orientationTargetRotation == rotation) return
+            // Match Jetpack Camera App's 5-degree hysteresis: do not change
+            // quadrants until the reading is at least 50 degrees from the
+            // previous stable orientation. Sensor noise near 45/135/225/315
+            // must not repeatedly tear down and recreate the camera session.
+            val previousRotation = orientationTargetRotation ?: currentDisplayRotation()
+            val rotation = debouncedTargetRotation(previousRotation, orientation)
+            if (orientationTargetRotation == rotation ||
+                (orientationTargetRotation == null && currentDisplayRotation() == rotation)
+            ) return
+
+            // Keep the newest physical orientation as pending state. The
+            // applied use-case rotation and viewport are committed together
+            // only after an active photo/recording has safely completed.
             orientationTargetRotation = rotation
-            updateTargetRotations(rotation)
-            checkViewportChanged()
+            pendingViewportRefresh = true
+            applyPendingViewportRefreshIfSafe()
         }
     }
 
@@ -174,6 +207,7 @@ internal class CameraXSession(
     private var displayListenerRegistered = false
     private var lastBoundViewportSignature: String? = null
     private var pendingViewportRefresh = false
+    private var viewportRefreshCheckScheduled = false
     private var photoCaptureInProgress = false
     private var exposureRequestId = 0
     private var focusRequestId = 0
@@ -639,6 +673,39 @@ internal class CameraXSession(
             )
         ) return
 
+        // Apply targetRotation only when no capture transaction is using the
+        // previous viewport. This also publishes the new physical orientation
+        // to the UI so Compose can resize the viewfinder before it is rebound.
+        updateTargetRotations()
+        if (viewportRefreshCheckScheduled) return
+        viewportRefreshCheckScheduled = true
+
+        // Wait two frames for the orientation state to reach Compose and for
+        // AndroidView to receive its final measured bounds. Binding a ViewPort
+        // against the old portrait dimensions during a sensor-driven landscape
+        // transition produces a stale crop even if the next layout is landscape.
+        previewView.postOnAnimation {
+            previewView.postOnAnimation {
+                viewportRefreshCheckScheduled = false
+                performPendingViewportRefreshIfSafe()
+            }
+        }
+    }
+
+    private fun performPendingViewportRefreshIfSafe() {
+        if (!pendingViewportRefresh || stopped) return
+        if (activeRecording != null || photoCaptureInProgress) return
+        if (!lifecycleOwner.lifecycle.currentState.isAtLeast(
+                androidx.lifecycle.Lifecycle.State.STARTED
+            )
+        ) return
+
+        val signature = currentViewportSignature()
+        if (signature == lastBoundViewportSignature) {
+            pendingViewportRefresh = false
+            return
+        }
+
         pendingViewportRefresh = false
         restartAfterTeardown = true
         onCameraStatusChanged(CameraConnectionStatus.Connecting)
@@ -652,7 +719,7 @@ internal class CameraXSession(
      * recordings started after the change; an active clip keeps its start rotation.
      */
     private fun updateTargetRotations(rotationOverride: Int? = null) {
-        if (stopped) return
+        if (stopped || activeRecording != null || photoCaptureInProgress) return
         val rotation = rotationOverride
             ?: orientationTargetRotation
             ?: currentDisplayRotation()
