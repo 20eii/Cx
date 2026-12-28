@@ -110,6 +110,7 @@ internal class CameraXSession(
     private val previewView: PreviewView,
     private val onStateChanged: (State) -> Unit,
     private val onTargetRotationChanged: (Int) -> Unit,
+    private val onWindowRotationChanged: (Int) -> Unit,
     private val onOrientationDiagnosticChanged: (String) -> Unit,
     private val onCameraStatusChanged: (CameraConnectionStatus) -> Unit,
     private val onFlashStatusChanged: (CameraFlashStatus) -> Unit,
@@ -144,6 +145,7 @@ internal class CameraXSession(
         override fun onDisplayChanged(displayId: Int) {
             val previewDisplayId = previewView.display?.displayId ?: Display.DEFAULT_DISPLAY
             if (displayId == previewDisplayId) {
+                onWindowRotationChanged(currentDisplayRotation())
                 updateTargetRotations()
                 // Let the framework finish the orientation/layout pass first.
                 previewView.post { checkViewportChanged() }
@@ -603,6 +605,7 @@ internal class CameraXSession(
             previewView.addOnLayoutChangeListener(viewportLayoutListener)
             displayListenerRegistered = true
         }
+        onWindowRotationChanged(currentDisplayRotation())
         registerOrientationListener()
     }
 
