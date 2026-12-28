@@ -208,6 +208,7 @@ internal class CameraXSession(
     private var lastBoundViewportSignature: String? = null
     private var pendingViewportRefresh = false
     private var viewportRefreshCheckScheduled = false
+    private var viewportRefreshCheckToken = 0
     private var photoCaptureInProgress = false
     private var exposureRequestId = 0
     private var focusRequestId = 0
@@ -689,6 +690,7 @@ internal class CameraXSession(
         updateTargetRotations()
         if (viewportRefreshCheckScheduled) return
         viewportRefreshCheckScheduled = true
+        val checkToken = ++viewportRefreshCheckToken
 
         // Wait two frames for the orientation state to reach Compose and for
         // AndroidView to receive its final measured bounds. Binding a ViewPort
@@ -696,8 +698,10 @@ internal class CameraXSession(
         // transition produces a stale crop even if the next layout is landscape.
         previewView.postOnAnimation {
             previewView.postOnAnimation {
-                viewportRefreshCheckScheduled = false
-                performPendingViewportRefreshIfSafe()
+                if (checkToken == viewportRefreshCheckToken) {
+                    viewportRefreshCheckScheduled = false
+                    performPendingViewportRefreshIfSafe()
+                }
             }
         }
     }
@@ -1291,6 +1295,8 @@ internal class CameraXSession(
         // A photo transaction owns an open MediaStore stream until its callback
         // closes and publishes/deletes the row. Keep teardown pending meanwhile.
         pendingViewportRefresh = false
+        viewportRefreshCheckToken++
+        viewportRefreshCheckScheduled = false
         unregisterDisplayListener()
         pendingViewportListener?.let(previewView::removeOnLayoutChangeListener)
         pendingViewportListener = null
