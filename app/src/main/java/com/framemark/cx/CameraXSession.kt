@@ -908,8 +908,7 @@ internal class CameraXSession(
                                         VideoRecordEvent.Finalize.ERROR_ENCODING_FAILED,
                                         VideoRecordEvent.Finalize.ERROR_NO_VALID_DATA,
                                         VideoRecordEvent.Finalize.ERROR_RECORDER_ERROR,
-                                        VideoRecordEvent.Finalize.ERROR_UNKNOWN,
-                                        VideoRecordEvent.Finalize.ERROR_RECORDING_GARBAGE_COLLECTED -> {
+                                        VideoRecordEvent.Finalize.ERROR_UNKNOWN -> {
                                             MediaStoreRecovery.cleanupInvalidVideoOutput(
                                                 appContext,
                                                 outputUri
