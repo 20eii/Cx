@@ -50,6 +50,7 @@ fun CameraPreview(modifier: Modifier = Modifier) {
         mutableStateOf<CameraXSession.State>(CameraXSession.State.Idle)
     }
     var displayRotation by remember { mutableStateOf(Surface.ROTATION_0) }
+    var orientationDiagnostic by remember { mutableStateOf("Sensor belum diuji") }
     var cameraStatus by remember { mutableStateOf<CameraConnectionStatus>(CameraConnectionStatus.Connecting) }
     var flashStatus by remember { mutableStateOf(CameraFlashStatus()) }
     var zoomStatus by remember { mutableStateOf(CameraZoomStatus()) }
@@ -62,6 +63,7 @@ fun CameraPreview(modifier: Modifier = Modifier) {
             previewView = previewView,
             onStateChanged = { sessionState = it },
             onRotationChanged = { displayRotation = it },
+            onOrientationDiagnosticChanged = { orientationDiagnostic = it },
             onCameraStatusChanged = { cameraStatus = it },
             onFlashStatusChanged = { flashStatus = it },
             onZoomStatusChanged = { zoomStatus = it },
@@ -168,7 +170,7 @@ fun CameraPreview(modifier: Modifier = Modifier) {
         }
 
         Text(
-            text = "Target ROTATION_" + (displayRotation * 90),
+            text = "Target ROTATION_${displayRotation * 90}\n$orientationDiagnostic",
             color = Color.White,
             modifier = Modifier.align(Alignment.TopEnd).padding(12.dp)
         )
