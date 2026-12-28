@@ -575,8 +575,9 @@ internal class CameraXSession(
             orientationEventListener.disable()
             orientationListenerEnabled = false
         }
-        // Avoid using a sensor reading from before the host went to background.
-        orientationTargetRotation = null
+        // Keep the last physical orientation across internal camera rebinds.
+        // Clearing this here makes a sensor-driven viewport refresh restart with
+        // display rotation (often still portrait when system auto-rotate is off).
         lastOrientationDiagnosticBucket = -1
         onOrientationDiagnosticChanged("Sensor nonaktif")
     }
