@@ -143,6 +143,7 @@ internal class CameraXSession(
     private var lastBoundViewportSignature: String? = null
     private var pendingViewportRefresh = false
     private var photoCaptureInProgress = false
+    private var exposureRequestId = 0
     private val viewportLayoutListener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
         checkViewportChanged()
     }
@@ -676,26 +677,29 @@ internal class CameraXSession(
         val range = exposure.exposureCompensationRange
         if (!exposure.isExposureCompensationSupported || !range.contains(index)) return
         val requestGeneration = generation
+        val requestId = ++exposureRequestId
         try {
             val exposureFuture = camera.cameraControl.setExposureCompensationIndex(index)
             exposureFuture.addListener(
                 {
-                    if (stopped || requestGeneration != generation || boundCamera !== camera) {
+                    if (stopped || requestGeneration != generation ||
+                        boundCamera !== camera || requestId != exposureRequestId
+                    ) {
                         return@addListener
                     }
                     try {
                         exposureFuture.get()
-                        // Read the actual state after CameraX completes the latest request.
-                        publishExposureStatus(camera)
                     } catch (_: Exception) {
-                        // Superseded requests are expected while the slider is moving.
-                        publishExposureStatus(camera)
+                        // The latest request may fail; restore the camera's reported state.
                     }
+                    publishExposureStatus(camera)
                 },
                 mainExecutor
             )
         } catch (_: Exception) {
-            if (!stopped && requestGeneration == generation && boundCamera === camera) {
+            if (!stopped && requestGeneration == generation &&
+                boundCamera === camera && requestId == exposureRequestId
+            ) {
                 publishExposureStatus(camera)
             }
         }
