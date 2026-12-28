@@ -248,10 +248,12 @@ internal class CameraXSession(
                 group
             )
             provider = cameraProvider
-            hasFlashUnit = camera.cameraInfo.hasFlashUnit()
             photoFlashMode = ImageCapture.FLASH_MODE_OFF
             imageCapture.flashMode = photoFlashMode
             observeCameraState(camera)
+            // observeCameraState clears any previous lens capability before
+            // registering the new camera's observers, so assign this afterward.
+            hasFlashUnit = camera.cameraInfo.hasFlashUnit()
             onFlashStatusChanged(
                 CameraFlashStatus(
                     hasFlashUnit = hasFlashUnit,
