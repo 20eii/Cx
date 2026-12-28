@@ -72,16 +72,12 @@ internal object MediaStoreRecovery {
             abandonedUris.forEach { uri ->
                 try {
                     resolver.delete(uri, null, null)
-                } catch (_: SecurityException) {
-                    // Best effort: retain the row if Android denies cleanup.
-                } catch (_: IllegalArgumentException) {
-                    // The row may already have been removed by the media provider.
+                } catch (_: Exception) {
+                    // Best effort: one stale row must not abort the remaining cleanup.
                 }
             }
-        } catch (_: SecurityException) {
-            // Recovery must never prevent the camera screen from opening.
-        } catch (_: IllegalArgumentException) {
-            // Unsupported provider behavior is non-fatal; leave media untouched.
+        } catch (_: Exception) {
+            // Provider errors are non-fatal; leave media untouched.
         }
     }
 }
