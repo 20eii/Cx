@@ -159,15 +159,23 @@ internal object MediaStorePhotoOutput {
      * Recovers the single still-photo transaction that may have been interrupted
      * by process death. WRITING is discarded; READY is preserved and published.
      */
-    fun recoverInterrupted(context: Context) {
+    fun recoverInterrupted(
+        context: Context,
+        onComplete: (Boolean) -> Unit = {}
+    ) {
         val appContext = context.applicationContext
         val preferences = appContext.getSharedPreferences(JOURNAL_PREFS, Context.MODE_PRIVATE)
-        val uriString = preferences.getString(KEY_URI, null) ?: return
+        val uriString = preferences.getString(KEY_URI, null)
+        if (uriString == null) {
+            onComplete(true)
+            return
+        }
         val phase = preferences.getString(KEY_PHASE, PHASE_WRITING) ?: PHASE_WRITING
         val uri = try {
             Uri.parse(uriString)
         } catch (_: Exception) {
             clearJournal(appContext, null)
+            onComplete(true)
             return
         }
 
@@ -188,6 +196,7 @@ internal object MediaStorePhotoOutput {
             }
 
             if (recovered) clearJournal(appContext, uri)
+            onComplete(recovered)
         }
     }
 
