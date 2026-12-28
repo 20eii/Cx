@@ -3,6 +3,7 @@ package com.framemark.cx
 import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
+import android.os.Bundle
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
@@ -56,7 +57,7 @@ internal object MediaStorePhotoOutput {
             } catch (error: Exception) {
                 uri?.let {
                     try {
-                        resolver.delete(it, null, null)
+                        deleteOwnedRow(resolver, it)
                     } catch (_: Exception) {
                         // Best-effort cleanup after a failed transaction setup.
                     }
@@ -83,7 +84,25 @@ internal object MediaStorePhotoOutput {
                         val values = ContentValues().apply {
                             put(MediaStore.Images.Media.IS_PENDING, 0)
                         }
-                        success = resolver.update(transaction.uri, values, null, null) > 0
+                        success = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                            resolver.update(
+                                transaction.uri,
+                                values,
+                                Bundle().apply {
+                                    putInt(
+                                        MediaStore.QUERY_ARG_MATCH_PENDING,
+                                        MediaStore.MATCH_INCLUDE
+                                    )
+                                }
+                            ) > 0
+                        } else {
+                            resolver.update(
+                                MediaStore.setIncludePending(transaction.uri),
+                                values,
+                                null,
+                                null
+                            ) > 0
+                        }
                     } else {
                         success = true
                     }
@@ -94,7 +113,7 @@ internal object MediaStorePhotoOutput {
 
             if (!success) {
                 try {
-                    resolver.delete(transaction.uri, null, null)
+                    deleteOwnedRow(resolver, transaction.uri)
                 } catch (_: Exception) {
                     // Best-effort cleanup; startup recovery handles old pending rows on Q+.
                 }
@@ -102,4 +121,21 @@ internal object MediaStorePhotoOutput {
             callbackExecutor.execute { callback(success) }
         }
     }
+    private fun deleteOwnedRow(
+        resolver: android.content.ContentResolver,
+        uri: Uri
+    ) {
+        when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> resolver.delete(
+                uri,
+                Bundle().apply {
+                    putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_INCLUDE)
+                }
+            )
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ->
+                resolver.delete(MediaStore.setIncludePending(uri), null, null)
+            else -> resolver.delete(uri, null, null)
+        }
+    }
+
 }
