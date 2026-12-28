@@ -27,7 +27,18 @@ internal object MediaStoreRecovery {
         val resolver = context.applicationContext.contentResolver
         executor.execute {
             try {
-                resolver.delete(uri, null, null)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    resolver.delete(
+                        uri,
+                        Bundle().apply {
+                            putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_INCLUDE)
+                        }
+                    )
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    resolver.delete(MediaStore.setIncludePending(uri), null, null)
+                } else {
+                    resolver.delete(uri, null, null)
+                }
             } catch (_: Exception) {
                 // Best effort only; cleanup must never crash the camera flow.
             }
