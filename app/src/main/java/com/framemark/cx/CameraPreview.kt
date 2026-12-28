@@ -56,6 +56,8 @@ fun CameraPreview(modifier: Modifier = Modifier) {
         mutableStateOf<CameraXSession.State>(CameraXSession.State.Idle)
     }
     var displayRotation by remember { mutableStateOf(Surface.ROTATION_0) }
+    val isLandscape = displayRotation == Surface.ROTATION_90 ||
+        displayRotation == Surface.ROTATION_270
     // Keep control hit targets/layout fixed; rotate only their labels with the device.
     // The sensor mapping in CameraXSession maps physical-right to ROTATION_270.
     val controlLabelRotation = when (displayRotation) {
@@ -363,13 +365,39 @@ fun CameraPreview(modifier: Modifier = Modifier) {
                     sessionState is CameraXSession.State.VideoSaved ||
                     sessionState is CameraXSession.State.VideoFailed)
                 if (canCapture) {
-                    Row(
-                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 36.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Button(onClick = session::switchCamera) { CameraControlLabel("Balik kamera", controlLabelRotation) }
-                        Button(onClick = session::takePhoto) { CameraControlLabel("Foto", controlLabelRotation) }
-                        Button(onClick = session::startRecording) { CameraControlLabel("Rekam", controlLabelRotation) }
+                    if (isLandscape) {
+                        // Move the controls to the side, but keep button surfaces
+                        // and hit targets upright; only their labels rotate.
+                        Column(
+                            modifier = Modifier.align(Alignment.CenterEnd).padding(24.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Button(onClick = session::switchCamera) {
+                                CameraControlLabel("Balik kamera", controlLabelRotation)
+                            }
+                            Button(onClick = session::takePhoto) {
+                                CameraControlLabel("Foto", controlLabelRotation)
+                            }
+                            Button(onClick = session::startRecording) {
+                                CameraControlLabel("Rekam", controlLabelRotation)
+                            }
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 36.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Button(onClick = session::switchCamera) {
+                                CameraControlLabel("Balik kamera", controlLabelRotation)
+                            }
+                            Button(onClick = session::takePhoto) {
+                                CameraControlLabel("Foto", controlLabelRotation)
+                            }
+                            Button(onClick = session::startRecording) {
+                                CameraControlLabel("Rekam", controlLabelRotation)
+                            }
+                        }
                     }
                 }
             }
