@@ -1,9 +1,13 @@
 package com.framemark.cx
 
 import android.Manifest
+import android.app.Activity
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -30,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -38,6 +43,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        MediaStoreRecovery.cleanupStalePending(applicationContext)
         setContent {
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
@@ -51,7 +57,11 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun CameraPermissionGate() {
     val context = LocalContext.current
+    val activity = context as? Activity
     val lifecycleOwner = LocalLifecycleOwner.current
+    val preferences = remember(context) {
+        context.getSharedPreferences("camera_permissions", 0)
+    }
     val requiredPermissions = remember {
         buildList {
             add(Manifest.permission.CAMERA)
@@ -60,32 +70,64 @@ private fun CameraPermissionGate() {
             }
         }.toTypedArray()
     }
+
     fun hasAllPermissions(): Boolean = requiredPermissions.all { permission ->
         ContextCompat.checkSelfPermission(context, permission) ==
             PackageManager.PERMISSION_GRANTED
     }
 
+    fun shouldOpenSettings(): Boolean {
+        if (activity == null || !preferences.getBoolean("request_attempted", false)) {
+            return false
+        }
+        return requiredPermissions.any { permission ->
+            ContextCompat.checkSelfPermission(context, permission) !=
+                PackageManager.PERMISSION_GRANTED &&
+                !ActivityCompat.shouldShowRequestPermissionRationale(activity, permission)
+        }
+    }
+
     var granted by remember { mutableStateOf(hasAllPermissions()) }
+    var permanentlyDenied by remember { mutableStateOf(shouldOpenSettings()) }
+    var showRationale by remember { mutableStateOf(false) }
 
     // Re-check permissions when returning from Settings or another foreground transition.
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 granted = hasAllPermissions()
+                permanentlyDenied = shouldOpenSettings()
+                if (granted) showRationale = false
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    val settingsLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        granted = hasAllPermissions()
+        permanentlyDenied = shouldOpenSettings()
+    }
+
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { results ->
         granted = results.values.all { it } && hasAllPermissions()
+        permanentlyDenied = !granted && shouldOpenSettings()
+        showRationale = !granted && !permanentlyDenied
+    }
+
+    fun requestPermissions() {
+        preferences.edit().putBoolean("request_attempted", true).apply()
+        permissionLauncher.launch(requiredPermissions)
     }
 
     LaunchedEffect(Unit) {
-        if (!granted) permissionLauncher.launch(requiredPermissions)
+        if (!granted && !preferences.getBoolean("request_attempted", false)) {
+            requestPermissions()
+        }
     }
 
     if (granted) {
@@ -102,9 +144,33 @@ private fun CameraPermissionGate() {
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.padding(24.dp)
             ) {
-                Text("Izin kamera dan penyimpanan diperlukan", color = Color.White)
-                Button(onClick = { permissionLauncher.launch(requiredPermissions) }) {
-                    Text("Berikan izin")
+                Text(
+                    text = when {
+                        permanentlyDenied ->
+                            "Izin kamera ditolak permanen. Aktifkan izin dari Pengaturan aplikasi."
+                        showRationale ->
+                            "Cx membutuhkan izin kamera agar fitur foto dan video dapat digunakan."
+                        else ->
+                            "Izin kamera dan penyimpanan diperlukan untuk menggunakan kamera."
+                    },
+                    color = Color.White
+                )
+                if (permanentlyDenied) {
+                    Button(
+                        onClick = {
+                            val intent = Intent(
+                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.fromParts("package", context.packageName, null)
+                            )
+                            settingsLauncher.launch(intent)
+                        }
+                    ) {
+                        Text("Buka Pengaturan aplikasi")
+                    }
+                } else {
+                    Button(onClick = ::requestPermissions) {
+                        Text(if (showRationale) "Izinkan kamera" else "Coba lagi")
+                    }
                 }
             }
         }
