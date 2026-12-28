@@ -903,6 +903,21 @@ internal class CameraXSession(
 
         updateTargetRotations()
         val displayName = "CX_${System.currentTimeMillis()}.mp4"
+        val legacyMoviesDirectory = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            java.io.File(
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES),
+                "Cx"
+            ).also { directory ->
+                if (!directory.exists() && !directory.mkdirs()) {
+                    onStateChanged(
+                        State.VideoFailed("Tidak dapat membuat folder Movies/Cx.")
+                    )
+                    return
+                }
+            }
+        } else {
+            null
+        }
         val values = ContentValues().apply {
             put(MediaStore.Video.Media.DISPLAY_NAME, displayName)
             put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
@@ -912,18 +927,10 @@ internal class CameraXSession(
                     "${Environment.DIRECTORY_MOVIES}/Cx"
                 )
             } else {
-                // Legacy MediaStore does not support RELATIVE_PATH. Pin the row
-                // to the same Movies/Cx directory used on Android 10 and newer.
-                val moviesDirectory = java.io.File(
-                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES),
-                    "Cx"
-                )
-                if (!moviesDirectory.exists() && !moviesDirectory.mkdirs()) {
-                    throw IllegalStateException("Tidak dapat membuat folder Movies/Cx.")
-                }
+                // Legacy MediaStore does not support RELATIVE_PATH.
                 put(
                     MediaStore.Video.Media.DATA,
-                    java.io.File(moviesDirectory, displayName).absolutePath
+                    java.io.File(legacyMoviesDirectory, displayName).absolutePath
                 )
             }
         }
