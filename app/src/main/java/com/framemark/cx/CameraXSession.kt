@@ -1,7 +1,14 @@
 package com.framemark.cx
 
+import android.content.ContentValues
 import android.content.Context
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import android.view.Surface
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
@@ -10,10 +17,10 @@ import androidx.lifecycle.LifecycleOwner
 import java.util.concurrent.Executor
 
 /**
- * Owns exactly one Preview use case for one lifecycle/PreviewView pair.
+ * Owns the Preview and ImageCapture use cases for one lifecycle/PreviewView pair.
  *
- * All state transitions and CameraX binding happen on the main executor.
- * A generation token prevents an old provider callback from binding after stop().
+ * All CameraX binding and callbacks are serialized on the main executor.
+ * A generation token prevents a late provider callback from binding after stop().
  */
 internal class CameraXSession(
     context: Context,
@@ -25,6 +32,8 @@ internal class CameraXSession(
         data object Idle : State
         data object Starting : State
         data object Running : State
+        data object CapturingPhoto : State
+        data class PhotoSaved(val displayName: String) : State
         data class Failed(val message: String) : State
     }
 
@@ -35,6 +44,7 @@ internal class CameraXSession(
     private var stopped = true
     private var provider: ProcessCameraProvider? = null
     private var ownedPreview: Preview? = null
+    private var ownedImageCapture: ImageCapture? = null
 
     fun start() {
         if (!stopped) return
@@ -49,18 +59,25 @@ internal class CameraXSession(
 
                 try {
                     val cameraProvider = providerFuture.get()
+                    val rotation = previewView.display?.rotation ?: Surface.ROTATION_0
                     val preview = Preview.Builder().build().also {
                         it.surfaceProvider = previewView.surfaceProvider
                     }
+                    val imageCapture = ImageCapture.Builder()
+                        .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                        .setTargetRotation(rotation)
+                        .build()
 
                     try {
                         cameraProvider.bindToLifecycle(
                             lifecycleOwner,
                             CameraSelector.DEFAULT_BACK_CAMERA,
-                            preview
+                            preview,
+                            imageCapture
                         )
                         provider = cameraProvider
                         ownedPreview = preview
+                        ownedImageCapture = imageCapture
                         onStateChanged(State.Running)
                     } catch (error: Exception) {
                         preview.setSurfaceProvider(null)
@@ -81,6 +98,50 @@ internal class CameraXSession(
         }
     }
 
+    fun takePhoto() {
+        val imageCapture = ownedImageCapture ?: return
+        if (stopped) return
+
+        val resolver = appContext.contentResolver
+        val displayName = "CX_${System.currentTimeMillis()}.jpg"
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, displayName)
+            put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                put(
+                    MediaStore.Images.Media.RELATIVE_PATH,
+                    "${Environment.DIRECTORY_PICTURES}/Cx"
+                )
+        }
+        }
+
+        val outputOptions = ImageCapture.OutputFileOptions.Builder(
+            resolver,
+            MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+            values
+        ).build()
+
+        val requestGeneration = generation
+        onStateChanged(State.CapturingPhoto)
+        imageCapture.takePicture(
+            outputOptions,
+            mainExecutor,
+            object : ImageCapture.OnImageSavedCallback {
+                override fun onImageSaved(output: ImageCapture.OutputFileResults) {
+                    if (stopped || requestGeneration != generation) return
+                    onStateChanged(State.PhotoSaved(displayName))
+                }
+
+                override fun onError(exception: ImageCaptureException) {
+                    if (stopped || requestGeneration != generation) return
+                    onStateChanged(
+                        State.Failed(exception.message ?: "Gagal menyimpan foto.")
+                    )
+                }
+            }
+        )
+    }
+
     fun stop() {
         if (stopped) return
         stopped = true
@@ -88,12 +149,17 @@ internal class CameraXSession(
 
         val currentProvider = provider
         val currentPreview = ownedPreview
+        val currentImageCapture = ownedImageCapture
         provider = null
         ownedPreview = null
+        ownedImageCapture = null
 
-        if (currentProvider != null && currentPreview != null) {
+        if (currentProvider != null) {
             try {
-                currentProvider.unbind(currentPreview)
+                val ownedUseCases = listOfNotNull(currentPreview, currentImageCapture)
+                if (ownedUseCases.isNotEmpty()) {
+                    currentProvider.unbind(*ownedUseCases.toTypedArray())
+                }
             } catch (_: Exception) {
                 // Teardown is best-effort; never unbind use cases owned by another session.
             }
