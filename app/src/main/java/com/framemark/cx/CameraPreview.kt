@@ -124,6 +124,15 @@ fun CameraPreview(modifier: Modifier = Modifier) {
             }
         }
 
+        if (cameraStatus is CameraConnectionStatus.LensUnavailable) {
+            Button(
+                onClick = session::switchCamera,
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 44.dp)
+            ) {
+                Text("Kembali ke kamera sebelumnya")
+            }
+        }
+
         Text(
             text = "Display ROTATION_" + (displayRotation * 90),
             color = Color.White,
