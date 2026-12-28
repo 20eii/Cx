@@ -43,8 +43,14 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        MediaStorePhotoOutput.recoverInterrupted(applicationContext)
-        MediaStoreRecovery.cleanupStalePending(applicationContext)
+        // Recover the exact journaled photo row before broad stale-pending
+        // cleanup. If recovery fails, skip broad cleanup this launch so it
+        // cannot delete a READY photo that recovery may still be able to publish.
+        MediaStorePhotoOutput.recoverInterrupted(applicationContext) { recovered ->
+            if (recovered) {
+                MediaStoreRecovery.cleanupStalePending(applicationContext)
+            }
+        }
         setContent {
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
