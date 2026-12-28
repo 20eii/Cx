@@ -781,24 +781,23 @@ internal class CameraXSession(
         photoCaptureInProgress = true
         onStateChanged(State.CapturingPhoto)
 
-        // Create our own pending MediaStore row. CameraX's built-in MediaStore
-        // saver publishes its row even after a failed final copy, so an owned
-        // OutputStream lets this session publish or delete the exact row safely.
+        // Keep teardown pending until this transaction has either published or
+        // discarded its exact MediaStore row. This also covers a prepare callback
+        // that arrives after stop() invalidates the session generation.
         MediaStorePhotoOutput.prepare(
             context = appContext,
             displayName = displayName,
             callbackExecutor = mainExecutor
         ) { transaction, prepareError ->
             if (transaction == null) {
-                if (!stopped && requestGeneration == generation) {
-                    photoCaptureInProgress = false
-                    onStateChanged(
-                        State.PhotoFailed(
-                            MediaStorePhotoOutput.describeFailure(prepareError)
-                        )
-                    )
-                    applyPendingViewportRefreshIfSafe()
-                }
+                completePhotoOperation(
+                    requestGeneration,
+                    if (!stopped && requestGeneration == generation) {
+                        State.PhotoFailed(MediaStorePhotoOutput.describeFailure(prepareError))
+                    } else {
+                        null
+                    }
+                )
                 return@prepare
             }
 
@@ -808,7 +807,9 @@ internal class CameraXSession(
                     transaction,
                     publish = false,
                     callbackExecutor = mainExecutor
-                ) { _, _ -> }
+                ) { _, _ ->
+                    completePhotoOperation(requestGeneration)
+                }
                 return@prepare
             }
 
@@ -830,16 +831,16 @@ internal class CameraXSession(
                                 publish = true,
                                 callbackExecutor = mainExecutor
                             ) { saved, finishError ->
-                                if (stopped || requestGeneration != generation) return@finish
-                                photoCaptureInProgress = false
-                                if (saved) {
-                                    onStateChanged(State.PhotoSaved(displayName))
-                                } else {
-                                    onStateChanged(
-                                        State.PhotoFailed(MediaStorePhotoOutput.describeFailure(finishError))
-                                    )
-                                }
-                                applyPendingViewportRefreshIfSafe()
+                                completePhotoOperation(
+                                    requestGeneration,
+                                    if (saved) {
+                                        State.PhotoSaved(displayName)
+                                    } else {
+                                        State.PhotoFailed(
+                                            MediaStorePhotoOutput.describeFailure(finishError)
+                                        )
+                                    }
+                                )
                             }
                         }
 
@@ -850,14 +851,12 @@ internal class CameraXSession(
                                 publish = false,
                                 callbackExecutor = mainExecutor
                             ) { _, _ ->
-                                if (stopped || requestGeneration != generation) return@finish
-                                photoCaptureInProgress = false
-                                onStateChanged(
+                                completePhotoOperation(
+                                    requestGeneration,
                                     State.PhotoFailed(
                                         MediaStorePhotoOutput.describeFailure(exception)
                                     )
                                 )
-                                applyPendingViewportRefreshIfSafe()
                             }
                         }
                     }
@@ -869,15 +868,33 @@ internal class CameraXSession(
                     publish = false,
                     callbackExecutor = mainExecutor
                 ) { _, _ ->
-                    if (stopped || requestGeneration != generation) return@finish
-                    photoCaptureInProgress = false
-                    onStateChanged(
+                    completePhotoOperation(
+                        requestGeneration,
                         State.PhotoFailed(MediaStorePhotoOutput.describeFailure(error))
                     )
-                    applyPendingViewportRefreshIfSafe()
                 }
             }
         }
+    }
+
+    /**
+     * Completes the photo transaction even when stop() has invalidated its
+     * generation. A stopped session must release its use cases only after the
+     * MediaStore stream has been closed and the row has been published/deleted.
+     */
+    private fun completePhotoOperation(
+        requestGeneration: Int,
+        resultState: State? = null
+    ) {
+        photoCaptureInProgress = false
+        if (stopped) {
+            finishTeardown()
+            return
+        }
+        if (requestGeneration != generation) return
+
+        resultState?.let(onStateChanged)
+        applyPendingViewportRefreshIfSafe()
     }
 
     fun startRecording() {
@@ -1068,9 +1085,8 @@ internal class CameraXSession(
         if (stopped) return
         stopped = true
         generation++
-        // The previous generation's photo callback is now intentionally ignored.
-        // Clear its guard so a later session cannot inherit stale in-flight state.
-        photoCaptureInProgress = false
+        // A photo transaction owns an open MediaStore stream until its callback
+        // closes and publishes/deletes the row. Keep teardown pending meanwhile.
         pendingViewportRefresh = false
         unregisterDisplayListener()
         pendingViewportListener?.let(previewView::removeOnLayoutChangeListener)
@@ -1079,17 +1095,19 @@ internal class CameraXSession(
         pendingPreview = null
 
         val recording = activeRecording
-        if (recording != null) {
+        if (recording != null || photoCaptureInProgress) {
             teardownPending = true
-            teardownRecordingGeneration = activeRecordingGeneration ?: (generation - 1)
-            pendingVideoFailure = null
-            try {
-                // Keep the use cases bound until CameraX delivers Finalize.
-                recording.stop()
-            } catch (_: Exception) {
-                activeRecording = null
-                activeRecordingGeneration = null
-                finishTeardown()
+            if (recording != null) {
+                teardownRecordingGeneration = activeRecordingGeneration ?: (generation - 1)
+                pendingVideoFailure = null
+                try {
+                    // Keep the use cases bound until CameraX delivers Finalize.
+                    recording.stop()
+                } catch (_: Exception) {
+                    activeRecording = null
+                    activeRecordingGeneration = null
+                    finishTeardown()
+                }
             }
             return
         }
@@ -1099,7 +1117,9 @@ internal class CameraXSession(
 
     /** Release only this session's use cases after any active recording finalizes. */
     private fun finishTeardown() {
-        if (!stopped || teardownPending && activeRecording != null) return
+        if (!stopped || teardownPending &&
+            (activeRecording != null || photoCaptureInProgress)
+        ) return
         removeCameraStateObserver()
         teardownPending = false
         teardownRecordingGeneration = null
