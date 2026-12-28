@@ -40,6 +40,7 @@ internal sealed interface CameraConnectionStatus {
     data object Connecting : CameraConnectionStatus
     data object Ready : CameraConnectionStatus
     data object WaitingForOtherApp : CameraConnectionStatus
+    data class LensUnavailable(val lensFacing: Int) : CameraConnectionStatus
     data class Unavailable(val errorCode: Int) : CameraConnectionStatus
 }
 
@@ -95,6 +96,7 @@ internal class CameraXSession(
     private var teardownPending = false
     private var teardownRecordingGeneration: Int? = null
     private var restartAfterTeardown = false
+    private var lensFacing = CameraSelector.LENS_FACING_BACK
     private var displayListenerRegistered = false
 
     fun start() {
@@ -137,7 +139,9 @@ internal class CameraXSession(
                     try {
                         val camera = cameraProvider.bindToLifecycle(
                             lifecycleOwner,
-                            CameraSelector.DEFAULT_BACK_CAMERA,
+                            CameraSelector.Builder()
+                                .requireLensFacing(lensFacing)
+                                .build(),
                             preview,
                             imageCapture,
                             videoCapture
@@ -239,6 +243,38 @@ internal class CameraXSession(
             start()
             return
         }
+        restartAfterTeardown = true
+        onCameraStatusChanged(CameraConnectionStatus.Connecting)
+        stop()
+    }
+
+    /**
+     * Switch lenses by tearing down this session and rebinding its use cases.
+     * CameraX never has two competing bindings from this session.
+     */
+    fun switchCamera() {
+        if (stopped || activeRecording != null) return
+        val currentProvider = provider ?: return
+        val targetLens = if (lensFacing == CameraSelector.LENS_FACING_BACK) {
+            CameraSelector.LENS_FACING_FRONT
+        } else {
+            CameraSelector.LENS_FACING_BACK
+        }
+        val targetSelector = CameraSelector.Builder()
+            .requireLensFacing(targetLens)
+            .build()
+
+        val available = try {
+            currentProvider.hasCamera(targetSelector)
+        } catch (_: Exception) {
+            false
+        }
+        if (!available) {
+            onCameraStatusChanged(CameraConnectionStatus.LensUnavailable(targetLens))
+            return
+        }
+
+        lensFacing = targetLens
         restartAfterTeardown = true
         onCameraStatusChanged(CameraConnectionStatus.Connecting)
         stop()
