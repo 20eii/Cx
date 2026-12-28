@@ -133,22 +133,68 @@ internal class CameraXSession(
                         updateTargetRotations()
                         onStateChanged(State.Running)
                     } catch (error: Exception) {
+                        try {
+                            cameraProvider.unbind(preview, imageCapture, videoCapture)
+                        } catch (_: Exception) {
+                            // Binding cleanup is best-effort after a partial startup failure.
+                        }
                         preview.setSurfaceProvider(null)
-                        onStateChanged(
-                            State.Failed(error.message ?: "Tidak dapat mengaktifkan kamera.")
+                        failStart(
+                            requestGeneration,
+                            error.message ?: "Tidak dapat mengaktifkan kamera."
                         )
                     }
                 } catch (error: Exception) {
-                    onStateChanged(
-                        State.Failed(error.message ?: "Gagal menyiapkan CameraX.")
+                    failStart(
+                        requestGeneration,
+                        error.message ?: "Gagal menyiapkan CameraX."
                     )
                 }
             }, mainExecutor)
         } catch (error: Exception) {
-            onStateChanged(
-                State.Failed(error.message ?: "Tidak dapat memulai kamera.")
+            failStart(
+                requestGeneration,
+                error.message ?: "Tidak dapat memulai kamera."
             )
         }
+    }
+
+    /**
+     * Return a failed startup to a retryable state and reject every callback
+     * created by the failed attempt.
+     */
+    private fun failStart(requestGeneration: Int, message: String) {
+        if (stopped || requestGeneration != generation) return
+
+        stopped = true
+        generation++
+        unregisterDisplayListener()
+
+        val currentProvider = provider
+        val currentPreview = ownedPreview
+        val currentImageCapture = ownedImageCapture
+        val currentVideoCapture = ownedVideoCapture
+        provider = null
+        ownedPreview = null
+        ownedImageCapture = null
+        ownedVideoCapture = null
+
+        currentPreview?.setSurfaceProvider(null)
+        if (currentProvider != null) {
+            val ownedUseCases = listOfNotNull(
+                currentPreview,
+                currentImageCapture,
+                currentVideoCapture
+            )
+            if (ownedUseCases.isNotEmpty()) {
+                try {
+                    currentProvider.unbind(*ownedUseCases.toTypedArray())
+                } catch (_: Exception) {
+                    // Startup cleanup is best-effort; do not unbind other sessions.
+                }
+            }
+        }
+        onStateChanged(State.Failed(message))
     }
 
     private fun registerDisplayListener() {
