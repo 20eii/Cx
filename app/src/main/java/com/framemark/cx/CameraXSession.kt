@@ -808,7 +808,7 @@ internal class CameraXSession(
                     transaction,
                     publish = false,
                     callbackExecutor = mainExecutor
-                ) { }
+                ) { _, _ -> }
                 return@prepare
             }
 
@@ -849,7 +849,7 @@ internal class CameraXSession(
                                 transaction,
                                 publish = false,
                                 callbackExecutor = mainExecutor
-                            ) {
+                            ) { _, _ ->
                                 if (stopped || requestGeneration != generation) return@finish
                                 photoCaptureInProgress = false
                                 onStateChanged(
@@ -868,7 +868,7 @@ internal class CameraXSession(
                     transaction,
                     publish = false,
                     callbackExecutor = mainExecutor
-                ) {
+                ) { _, _ ->
                     if (stopped || requestGeneration != generation) return@finish
                     photoCaptureInProgress = false
                     onStateChanged(
